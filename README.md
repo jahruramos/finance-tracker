@@ -28,6 +28,20 @@ npm run dev      # starts Vite dev server at http://localhost:5173/
 
 See `AGENTS.md` for architecture notes aimed at contributors (human or agent) working in this codebase, and `docs/design-system.md` for the visual design system (typography, color, icons, layout conventions).
 
-## Deployment
+## Deploy
 
-Deployed to Netlify: `npm run build`, publish `dist/`, SPA redirects handled via `netlify.toml`. No environment variables or extra build steps required.
+```bash
+npm run build
+```
+
+Upload `dist/` to any static host (GitHub Pages, Vercel, Netlify, etc.). No build steps or env vars needed. SPA requires redirect rule: all paths → `/index.html`.
+
+### GitHub Pages
+
+Add to `vite.config.js`:
+
+```js
+base: "/<repo-name>/",
+```
+
+Then push `dist/` to `gh-pages` branch or use GitHub Actions.

@@ -23,3 +23,8 @@ Single-page React app (no router, no TypeScript, no tests, no linter). Entire UI
 
 - Netlify: `npm run build`, publish `dist/`, SPA redirects via `netlify.toml`
 - No environment variables or build steps beyond `npm run build`
+
+# Reglas de idioma
+- Responder siempre en español.
+- Los resúmenes generados por /compact deben estar en español.
+- Los planes, auditorías y documentación también deben escribirse en español, salvo que se solicite lo contrario.

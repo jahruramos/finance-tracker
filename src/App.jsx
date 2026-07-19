@@ -1,5 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid } from "recharts";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import { fmt, today, monthOf, curMonth, FONT_DISPLAY, FONT_BODY, Icon, DatePicker } from "./shared.jsx";
+
+const Txs = lazy(() => import("./Txs.jsx"));
 
 function usePersistState(key, initial) {
   const [val, setVal] = useState(() => {
@@ -18,22 +20,19 @@ function usePersistState(key, initial) {
   return [val, setAndPersist];
 }
 
-const MATERIAL_ICONS = {
-  restaurant:"restaurant", directionsCar:"directions_car", movieCat:"movie", healthAndSafety:"health_and_safety",
-  checkroom:"checkroom", house:"home", school:"school", category:"category", bolt:"bolt", waterDrop:"water_drop",
-  wifi:"wifi", mobile:"mobile", accountBalance:"account_balance", creditCard:"credit_card", tv:"tv",
-  shoppingCart:"shopping_cart", sportsEsports:"sports_esports", flight:"flight", work:"work",
-};
+
 
 const DEFAULT_CATS = [
-  {id:"Comida",label:"Comida",icon:"restaurant",color:"#2a78d6",fixed:true},
-  {id:"Transporte",label:"Transporte",icon:"directionsCar",color:"#1baf7a",fixed:true},
-  {id:"Entretenimiento",label:"Entretenimiento",icon:"movieCat",color:"#eda100",fixed:true},
-  {id:"Salud",label:"Salud",icon:"healthAndSafety",color:"#e34948",fixed:true},
-  {id:"Ropa",label:"Ropa",icon:"checkroom",color:"#e87ba4",fixed:true},
-  {id:"Hogar",label:"Hogar",icon:"house",color:"#4a3aa7",fixed:true},
-  {id:"Educación",label:"Educación",icon:"school",color:"#1baf7a",fixed:true},
-  {id:"Otros",label:"Otros",icon:"category",color:"#898781",fixed:true},
+  {id:"Comida",label:"Comida",icon:"🍽️",color:"#2a78d6",fixed:true},
+  {id:"Transporte",label:"Transporte",icon:"🚗",color:"#1baf7a",fixed:true},
+  {id:"Entretenimiento",label:"Entretenimiento",icon:"🎬",color:"#eda100",fixed:true},
+  {id:"Salud",label:"Salud",icon:"🏥",color:"#e34948",fixed:true},
+  {id:"Ropa",label:"Ropa",icon:"👕",color:"#e87ba4",fixed:true},
+  {id:"Hogar",label:"Hogar",icon:"🏠",color:"#4a3aa7",fixed:true},
+  {id:"Educación",label:"Educación",icon:"📚",color:"#1baf7a",fixed:true},
+  {id:"Trabajo",label:"Trabajo",icon:"💼",color:"#7c3aed",fixed:true},
+  {id:"Subscripciones",label:"Subscripciones",icon:"📋",color:"#0891b2",fixed:true},
+  {id:"Otros",label:"Otros",icon:"📌",color:"#898781",fixed:true},
 ];
 
 const SEC_QUESTIONS=[
@@ -43,11 +42,8 @@ const SEC_QUESTIONS=[
   "¿Cuál es el nombre de tu mejor amigo de la infancia?",
 ];
 
-const fmt = (n) => `S/ ${Number(n).toLocaleString("es-PE",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-const today = () => new Date().toISOString().slice(0,10);
-const monthOf = (d) => d.slice(0,7);
-const curMonth = () => today().slice(0,7);
 const diffDays = (dateStr) => {
+  if(!dateStr) return NaN;
   const now=new Date(); now.setHours(0,0,0,0);
   return Math.round((new Date(dateStr+"T00:00:00")-now)/(1000*60*60*24));
 };
@@ -61,11 +57,14 @@ const nextDueDate = (dateStr,freq) => {
 const MESES_ES=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
 const formatDateEs = (dateStr) => {
   const dd=new Date(dateStr+"T00:00:00");
-  return `${dd.getDate()} de ${MESES_ES[dd.getMonth()]}, ${dd.getFullYear()}`;
+  return `${String(dd.getDate()).padStart(2,"0")} de ${MESES_ES[dd.getMonth()]}, ${dd.getFullYear()}`;
 };
-const FONT_DISPLAY = '"Chivo", system-ui, sans-serif';
-const FONT_BODY = '"PP Neue Montreal", system-ui, sans-serif';
-function marcarPagado(p,setPagos){
+const CARD_COLORS = ["#2a78d6","#1baf7a","#eda100","#e34948","#4a3aa7","#e87ba4","#0891b2","#65a30d","#7c3aed","#be185d","#0f766e","#d97706"];
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+function marcarPagado(p,setPagos,setTxs){
+  if(p.amount>0){
+    setTxs(t=>[...t,{id:uid(),date:today(),desc:p.name,amount:-Math.abs(p.amount),cat:p.cat,cardId:p.cardId||null,budgetType:p.budgetType||null}]);
+  }
   setPagos(ps=>ps.map(x=>{
     if(x.id!==p.id) return x;
     if(x.recurrente){
@@ -75,56 +74,9 @@ function marcarPagado(p,setPagos){
   }));
 }
 
-function playBeep(type){
-  try{
-    const ctx=new (window.AudioContext||window.webkitAudioContext)();
-    const notes=type==="success"?[523,659,784]:[440,370];
-    notes.forEach((freq,i)=>{
-      const o=ctx.createOscillator();
-      const g=ctx.createGain();
-      o.connect(g);
-      g.connect(ctx.destination);
-      o.frequency.value=freq;
-      o.type=type==="success"?"sine":"square";
-      g.gain.setValueAtTime(0.18,ctx.currentTime+i*0.15);
-      g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+i*0.15+0.2);
-      o.start(ctx.currentTime+i*0.15);
-      o.stop(ctx.currentTime+i*0.15+0.25);
-    });
-  }catch(e){}
-}
 
-function Icon({name,size,color,strokeWidth}){
-  const sz=size||18;
-  const col=color||"currentColor";
-  const sw=strokeWidth||1.8;
-  const p={width:sz,height:sz,viewBox:"0 0 24 24",fill:"none",stroke:col,strokeWidth:sw,strokeLinecap:"round",strokeLinejoin:"round"};
-  if(name==="home") return <svg {...p}><path d="M3 11l9-8 9 8M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10"/></svg>;
-  if(name==="list") return <svg {...p}><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1.2" fill={col} stroke="none"/><circle cx="3.5" cy="12" r="1.2" fill={col} stroke="none"/><circle cx="3.5" cy="18" r="1.2" fill={col} stroke="none"/></svg>;
-  if(name==="card") return <svg {...p}><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 9.5h19"/></svg>;
-  if(name==="target") return <svg {...p}><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8" fill={col} stroke="none"/></svg>;
-  if(name==="calendar") return <svg {...p}><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 3v4M16 3v4"/></svg>;
-  if(name==="star") return <svg {...p}><path d="M12 3.5l2.6 5.6 6 0.7-4.4 4.2 1.1 6-5.3-3-5.3 3 1.1-6-4.4-4.2 6-0.7z"/></svg>;
-  if(name==="menu") return <svg {...p}><path d="M4 7h16M4 12h16M4 17h16"/></svg>;
-  if(name==="moon") return <svg {...p}><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>;
-  if(name==="sun") return <svg {...p}><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.3M12 19.2v2.3M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.3M19.2 12h2.3M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>;
-  if(name==="arrowUpRight") return <svg {...p}><path d="M7 17L17 7M9 7h8v8"/></svg>;
-  if(name==="arrowDownLeft") return <svg {...p}><path d="M17 7L7 17M15 17H7V9"/></svg>;
-  if(name==="plus") return <svg {...p}><path d="M12 5v14M5 12h14"/></svg>;
-  if(name==="more") return <svg {...p}><circle cx="5" cy="12" r="1.3" fill={col} stroke="none"/><circle cx="12" cy="12" r="1.3" fill={col} stroke="none"/><circle cx="19" cy="12" r="1.3" fill={col} stroke="none"/></svg>;
-  if(name==="bell") return <svg {...p}><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5h-15S6 13 6 9zM10 17.5a2 2 0 0 0 4 0"/></svg>;
-  if(name==="alertTriangle") return <svg {...p}><path d="M12 4.5L21 19H3L12 4.5zM12 10v4M12 16.5h.01"/></svg>;
-  if(name==="check") return <svg {...p}><path d="M5 13l4 4L19 7"/></svg>;
-  if(name==="edit") return <svg {...p}><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>;
-  if(name==="trash") return <svg {...p}><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-9 0 1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/></svg>;
-  if(name==="trophy") return <svg {...p}><path d="M8 4h8v3a4 4 0 0 1-8 0V4zM6 5H4a2 2 0 0 0 2 4M18 5h2a2 2 0 0 1-2 4M12 11v5M8.5 20h7M9 16h6l.5 4h-7z"/></svg>;
-  if(name==="lock") return <svg {...p}><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M7.5 10.5V7a4.5 4.5 0 0 1 9 0v3.5"/></svg>;
-  if(name==="unlock") return <svg {...p}><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M7.5 10.5V7a4.5 4.5 0 0 1 8-2.6"/></svg>;
-  if(name==="backspace") return <svg {...p}><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="M13.5 9.5l5 5M18.5 9.5l-5 5"/></svg>;
-  if(MATERIAL_ICONS[name]) return <span className="material-symbols-outlined" style={{fontSize:sz,color:col,lineHeight:1}}>{MATERIAL_ICONS[name]}</span>;
-  if(!name) return null;
-  return <span style={{fontSize:sz,lineHeight:1}}>{name}</span>;
-}
+
+
 
 function PinDots({filled,color,errorColor,error}){
   return (
@@ -160,7 +112,8 @@ function Keypad({onPress,onBackspace,theme}){
 
 function PinSetupScreen({theme,onComplete}){
   const text=theme.text, textMuted=theme.textMuted, surf1=theme.surf1, border=theme.border, accent=theme.accent, danger=theme.danger, bg=theme.bg;
-  const [step,setStep]=useState("enterPin");
+  const [step,setStep]=useState("name");
+  const [name,setName]=useState("");
   const [firstPin,setFirstPin]=useState("");
   const [entry,setEntry]=useState("");
   const [error,setError]=useState(false);
@@ -188,6 +141,20 @@ function PinSetupScreen({theme,onComplete}){
   };
   const handleBackspace=()=>setEntry(e=>e.slice(0,-1));
 
+  if(step==="name") return (
+    <div style={{maxWidth:390,margin:"0 auto",minHeight:"100dvh",background:bg,display:"flex",flexDirection:"column",justifyContent:"center",padding:"0 24px"}}>
+      <Icon name="lock" size={28} color={accent}/>
+      <h2 style={{margin:"16px 0 6px",fontSize:20,fontWeight:600,color:text}}>Tu nombre</h2>
+      <p style={{margin:"0 0 20px",fontSize:13,color:textMuted}}>¿Cómo te llamas? Usaremos tu nombre para personalizar tu app</p>
+      <label style={{fontSize:12,color:textMuted}}>Nombre</label>
+      <input value={name} onChange={e=>setName(e.target.value)} placeholder="Escribe tu nombre" style={{display:"block",width:"100%",boxSizing:"border-box",margin:"6px 0 24px",padding:"10px",borderRadius:8,border:`0.5px solid ${border}`,fontSize:14,background:surf1,color:text}}/>
+      <button onClick={()=>{
+        if(!name.trim()) return;
+        setStep("enterPin");
+      }} style={{padding:"13px",borderRadius:10,border:"none",background:accent,color:"#fff",fontWeight:500,fontSize:14,cursor:"pointer"}}>Continuar</button>
+    </div>
+  );
+
   if(step==="question") return (
     <div style={{maxWidth:390,margin:"0 auto",minHeight:"100dvh",background:bg,display:"flex",flexDirection:"column",justifyContent:"center",padding:"0 24px"}}>
       <Icon name="lock" size={28} color={accent}/>
@@ -201,7 +168,7 @@ function PinSetupScreen({theme,onComplete}){
       <input value={answer} onChange={e=>setAnswer(e.target.value)} placeholder="Escribe tu respuesta" style={{display:"block",width:"100%",boxSizing:"border-box",margin:"6px 0 24px",padding:"10px",borderRadius:8,border:`0.5px solid ${border}`,fontSize:14,background:surf1,color:text}}/>
       <button onClick={()=>{
         if(!answer.trim()) return;
-        onComplete({pin:firstPin,secQuestion:SEC_QUESTIONS[qIndex],secAnswer:answer.trim().toLowerCase()});
+        onComplete({pin:firstPin,secQuestion:SEC_QUESTIONS[qIndex],secAnswer:answer.trim().toLowerCase(),name:name.trim()});
       }} style={{padding:"13px",borderRadius:10,border:"none",background:accent,color:"#fff",fontWeight:500,fontSize:14,cursor:"pointer"}}>Finalizar y entrar</button>
     </div>
   );
@@ -218,7 +185,7 @@ function PinSetupScreen({theme,onComplete}){
   );
 }
 
-function LockedScreen({theme,realPin,onUnlock,onForgot}){
+function LockedScreen({theme,realPin,onUnlock,onForgot,userName}){
   const text=theme.text, textMuted=theme.textMuted, accent=theme.accent, danger=theme.danger, bg=theme.bg;
   const [entry,setEntry]=useState("");
   const [error,setError]=useState(false);
@@ -241,9 +208,9 @@ function LockedScreen({theme,realPin,onUnlock,onForgot}){
 
   return (
     <div style={{maxWidth:390,margin:"0 auto",minHeight:"100dvh",background:bg,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"0 20px"}}>
-      <div style={{width:56,height:56,borderRadius:"50%",background:`linear-gradient(135deg,${accent},#7c3aed)`,display:"flex",alignItems:"center",justifyContent:"center",marginBottom:14}}><Icon name="lock" size={22} color="#fff"/></div>
+      <div style={{width:56,height:56,borderRadius:"50%",background:`linear-gradient(135deg,${accent},#7c3aed)`,display:"flex",alignItems:"center",justifyContent:"center",marginBottom:14,color:"#fff",fontSize:22,fontWeight:600}}>{userName?userName.split(" ").map(w=>w[0]).slice(0,2).join(""):"?"}</div>
       <h2 style={{margin:"0 0 6px",fontSize:20,fontWeight:600,color:text}}>Ingresa tu PIN</h2>
-      <p style={{margin:"0 0 24px",fontSize:13,color:textMuted}}>Desbloquea FinanzasApp</p>
+      <p style={{margin:"0 0 24px",fontSize:13,color:textMuted}}>{userName?`Bienvenido de nuevo, ${userName.split(" ")[0]}!`:"Desbloquea FinanzasApp"}</p>
       <PinDots filled={entry.length} color={accent} errorColor={danger} error={error}/>
       {error && <p style={{margin:"-18px 0 18px",fontSize:12,color:danger}}>PIN incorrecto, intenta de nuevo</p>}
       <Keypad onPress={handlePress} onBackspace={handleBackspace} theme={theme}/>
@@ -318,7 +285,7 @@ function ResetPinScreen({theme,onDone}){
   );
 }
 
-function AuthGate({theme,children}){
+function AuthGate({theme,children,userName,setUserName}){
   const [pin,setPin]=usePersistState("fa_pin","");
   const [secQuestion,setSecQuestion]=usePersistState("fa_secQ","");
   const [secAnswer,setSecAnswer]=usePersistState("fa_secA","");
@@ -329,11 +296,12 @@ function AuthGate({theme,children}){
       setPin(data.pin);
       setSecQuestion(data.secQuestion);
       setSecAnswer(data.secAnswer);
+      if(data.name) setUserName(data.name);
       setStage("unlocked");
     }}/>;
   }
   if(stage==="locked"){
-    return <LockedScreen theme={theme} realPin={pin} onUnlock={()=>setStage("unlocked")} onForgot={()=>setStage("recover")}/>;
+    return <LockedScreen theme={theme} realPin={pin} onUnlock={()=>setStage("unlocked")} onForgot={()=>setStage("recover")} userName={userName}/>;
   }
   if(stage==="recover"){
     return <RecoverScreen theme={theme} secQuestion={secQuestion} secAnswer={secAnswer} onRecovered={()=>setStage("resetPin")} onBack={()=>setStage("locked")}/>;
@@ -344,33 +312,32 @@ function AuthGate({theme,children}){
   return children(()=>setStage("locked"));
 }
 
+
+
 export default function App(){
   const [dark,setDark]=usePersistState("fa_dark",false);
   const [tab,setTab]=useState("dashboard");
   const [cards,setCards]=usePersistState("fa_cards",[]);
   const [txs,setTxs]=usePersistState("fa_txs",[]);
-  const [budgets,setBudgets]=usePersistState("fa_budgets",{"Comida":0,"Transporte":0,"Entretenimiento":0,"Salud":0,"Ropa":0,"Hogar":0,"Educación":0,"Otros":0});
-  const [budgetAlerts,setBudgetAlerts]=usePersistState("fa_budgetAlerts",{"Comida":80,"Transporte":80,"Entretenimiento":80,"Salud":80,"Ropa":80,"Hogar":80,"Educación":80,"Otros":80});
-  const [cats,setCats]=usePersistState("fa_cats",DEFAULT_CATS);
-  useEffect(()=>{
-    setCats(cs=>cs.map(c=>{
-      const def=DEFAULT_CATS.find(d=>d.id===c.id);
-      return def&&def.icon!==c.icon?{...c,icon:def.icon}:c;
-    }));
-  },[]);
+  const [cats,setCats]=useState(()=>{
+    try{const s=localStorage.getItem("fa_cats");if(s===null)return DEFAULT_CATS;let p=JSON.parse(s);p=p.filter(c=>!/limite/i.test(c.id)&&!/limite/i.test(c.label));const seen=new Set();const d=p.filter(c=>{if(seen.has(c.id))return false;seen.add(c.id);return true;});const m=DEFAULT_CATS.filter(x=>!d.some(c=>c.id===x.id));if(!m.length&&d.length===p.length)return d;const r=m.length?[...d,...m]:d;localStorage.setItem("fa_cats",JSON.stringify(r));return r;}catch{return DEFAULT_CATS;}
+  });
+  useEffect(()=>{localStorage.setItem("fa_cats",JSON.stringify(cats));},[cats]);
   const [metas,setMetas]=usePersistState("fa_metas",[]);
   const [pagos,setPagos]=usePersistState("fa_pagos",[]);
   const [modal,setModal]=useState(null);
-  const [alerts,setAlerts]=useState([]);
   const [shownAlerts,setShownAlerts]=useState(new Set());
   const [visibleAlerts,setVisibleAlerts]=useState([]);
-  const [userName,setUserName]=usePersistState("fa_userName","Alfonso Ramos");
+  const [userName,setUserName]=usePersistState("fa_userName","");
   const prevAlerts=useRef([]);
+  const alertTimers=useRef([]);
 
   const monthTxs=txs.filter(t=>monthOf(t.date)===curMonth());
   const ingresos=monthTxs.filter(t=>t.amount>0).reduce((a,t)=>a+t.amount,0);
+  const ingresosFijos=monthTxs.filter(t=>t.amount>0&&t.fijo).reduce((a,t)=>a+t.amount,0);
   const gastos=Math.abs(monthTxs.filter(t=>t.amount<0).reduce((a,t)=>a+t.amount,0));
-  const balance=ingresos-gastos;
+  const saldoTarjetas=cards.filter(c=>c.type==="debito").reduce((a,c)=>a+c.balance,0);
+  const balance=ingresos-gastos+saldoTarjetas;
   const gastosCat={};
   cats.forEach(c=>{gastosCat[c.id]=Math.abs(monthTxs.filter(t=>t.amount<0&&t.cat===c.id).reduce((a,t)=>a+t.amount,0));});
 
@@ -388,14 +355,14 @@ export default function App(){
       const used=cardBalance(c.id);
       if(c.type==="credito"&&c.limit){
         const avail=c.limit-used;
-        if(c.alertThreshold&&avail<=c.alertThreshold) newAlerts.push({id:`card-${c.id}`,type:"danger",msg:`${c.name}: solo te quedan ${fmt(avail)} disponibles`,iconType:"card"});
+        if(c.alertThreshold!=null&&avail<=c.alertThreshold) newAlerts.push({id:`card-${c.id}`,type:"danger",msg:`${c.name}: solo te quedan ${fmt(avail)} disponibles`,iconType:"card"});
       } else {
         const bal=cardBalance(c.id);
-        if(c.alertThreshold&&bal<=c.alertThreshold) newAlerts.push({id:`card-${c.id}`,type:"danger",msg:`${c.name}: saldo bajo, te quedan ${fmt(bal)}`,iconType:"card"});
+        if(c.alertThreshold!=null&&bal<=c.alertThreshold) newAlerts.push({id:`card-${c.id}`,type:"danger",msg:`${c.name}: saldo bajo, te quedan ${fmt(bal)}`,iconType:"card"});
       }
     });
     metas.forEach(m=>{
-      const pct=m.saved/m.goal*100;
+      const pct=m.goal?Math.min(m.saved/m.goal*100,100):0;
       if(pct>=90&&pct<100) newAlerts.push({id:`meta-${m.id}`,type:"success",msg:`"${m.name}": ¡casi llegas! (${pct.toFixed(0)}%)`,iconType:"target"});
       if(pct>=100) newAlerts.push({id:`meta-${m.id}`,type:"success",msg:`"${m.name}": ¡meta cumplida!`,iconType:"trophy"});
     });
@@ -409,18 +376,17 @@ export default function App(){
     if(newIds!==prevIds){
       const added=newAlerts.filter(a=>!prevAlerts.current.find(p=>p.id===a.id));
       if(added.length){
-        if(added.some(a=>a.type==="success")) playBeep("success");
-        else playBeep("warn");
+
         const trulyNew=added.filter(a=>!shownAlerts.has(a.id));
         if(trulyNew.length){
           setShownAlerts(s=>{const ns=new Set(s);trulyNew.forEach(a=>ns.add(a.id));return ns;});
           setVisibleAlerts(v=>[...v,...trulyNew]);
-          trulyNew.forEach(a=>{setTimeout(()=>setVisibleAlerts(v=>v.filter(x=>x.id!==a.id)),4000);});
+          trulyNew.forEach(a=>{const t=setTimeout(()=>setVisibleAlerts(v=>v.filter(x=>x.id!==a.id)),4000);alertTimers.current.push(t);});
         }
       }
       prevAlerts.current=newAlerts;
-      setAlerts(newAlerts);
     }
+    return ()=>{alertTimers.current.forEach(clearTimeout);alertTimers.current=[];};
   },[txs,cards,metas,pagos]);
 
   const d=dark;
@@ -467,17 +433,17 @@ export default function App(){
   },[tabIdx]);
 
   return (
-    <AuthGate theme={theme}>
+    <AuthGate theme={theme} userName={userName} setUserName={setUserName}>
       {(lockApp)=>(
         <div style={{maxWidth:390,margin:"0 auto",fontFamily:FONT_BODY,fontVariantNumeric:"normal",letterSpacing:"-0.01em",color:text,minHeight:"100dvh",display:"flex",flexDirection:"column",background:bg,transition:"background .2s,color .2s"}}>
           <AlertBanner visibleAlerts={visibleAlerts} setVisibleAlerts={setVisibleAlerts} theme={theme}/>
-          <div style={{flex:1,overflowY:"auto",paddingBottom:100}}>
-            {tab==="dashboard" && <Dashboard ingresos={ingresos} gastos={gastos} balance={balance} txs={monthTxs} gastosCat={gastosCat} budgets={budgets} cards={cards} cardBalance={cardBalance} setModal={setModal} cats={cats} metas={metas} pagos={pagos} setPagos={setPagos} dark={dark} setDark={setDark} theme={theme} userName={userName} lockApp={lockApp}/>}
-            {tab==="txs" && <Txs txs={txs} setTxs={setTxs} cards={cards} setModal={setModal} cats={cats} theme={theme}/>}
+           <div style={{flex:1,overflowY:"auto",paddingBottom:100}}>
+            {tab==="dashboard" && <Dashboard ingresos={ingresos} ingresosFijos={ingresosFijos} gastos={gastos} balance={balance} txs={monthTxs} gastosCat={gastosCat} cards={cards} cardBalance={cardBalance} setModal={setModal} cats={cats} metas={metas} pagos={pagos} setPagos={setPagos} setTxs={setTxs} dark={dark} setDark={setDark} theme={theme} userName={userName} lockApp={lockApp}/>}
+            {tab==="txs" && <Suspense fallback={null}><Txs txs={txs} setTxs={setTxs} cards={cards} setModal={setModal} cats={cats} theme={theme}/></Suspense>}
             {tab==="cards" && <Cards cards={cards} setCards={setCards} cardBalance={cardBalance} setModal={setModal} theme={theme}/>}
-            {tab==="budget" && <Budget budgets={budgets} gastosCat={gastosCat} setBudgets={setBudgets} cats={cats} setCats={setCats} budgetAlerts={budgetAlerts} setBudgetAlerts={setBudgetAlerts} theme={theme}/>}
+            {tab==="budget" && <Budget pagos={pagos} ingresos={ingresos} ingresosFijos={ingresosFijos} theme={theme} txs={txs} cats={cats}/>}
             {tab==="metas" && <Metas metas={metas} setMetas={setMetas} setModal={setModal} theme={theme}/>}
-            {tab==="pagos" && <Pagos pagos={pagos} setPagos={setPagos} setModal={setModal} theme={theme} cats={cats}/>}
+            {tab==="pagos" && <Pagos pagos={pagos} setPagos={setPagos} setTxs={setTxs} setModal={setModal} theme={theme} cats={cats} cards={cards}/>}
           </div>
           <nav ref={navRef} style={{position:"fixed",bottom:14,left:"50%",transform:"translateX(-50%)",width:"calc(100% - 32px)",maxWidth:358,background:navGlass,backdropFilter:"blur(16px)",WebkitBackdropFilter:"blur(16px)",border:`0.5px solid ${border}`,borderRadius:30,zIndex:10,padding:6,display:"flex"}}>
             <div style={{position:"absolute",top:0,left:6,width:`calc((100% - 12px) / 6)`,height:"100%",background:d?"#fff":"#0b0b0b",borderRadius:22,transform:`translateX(${pillPos}px)`,transition:"transform .35s cubic-bezier(.34,1.56,.64,1)"}}/>
@@ -495,7 +461,7 @@ export default function App(){
               );
             })}
           </nav>
-          {modal && <Modal modal={modal} setModal={setModal} cards={cards} setCards={setCards} txs={txs} setTxs={setTxs} cats={cats} metas={metas} setMetas={setMetas} pagos={pagos} setPagos={setPagos} theme={theme} userName={userName} setUserName={setUserName}/>}
+          {modal && <Modal modal={modal} setModal={setModal} cards={cards} setCards={setCards} txs={txs} setTxs={setTxs} cats={cats} metas={metas} setMetas={setMetas} pagos={pagos} setPagos={setPagos} theme={theme} userName={userName} setUserName={setUserName} lockApp={lockApp}/>}
         </div>
       )}
     </AuthGate>
@@ -529,17 +495,20 @@ function AlertBanner({visibleAlerts,setVisibleAlerts,theme}){
 }
 
 function Dashboard(props){
-  const {ingresos,gastos,balance,txs,gastosCat,budgets,cards,cardBalance,setModal,cats,metas,pagos,setPagos,dark,setDark,theme,userName,lockApp}=props;
+  const {ingresos,ingresosFijos,gastos,balance,txs,gastosCat,cards,cardBalance,setModal,cats,metas,pagos,setPagos,setTxs,dark,setDark,theme,userName,lockApp}=props;
   const surf=theme.surf, surf1=theme.surf1, text=theme.text, textSec=theme.textSec, textMuted=theme.textMuted, border=theme.border, accent=theme.accent, success=theme.success, danger=theme.danger, warning=theme.warning;
   const hasGastos=cats.some(c=>gastosCat[c.id]>0);
   const pagosPendientes=pagos.filter(p=>!p.pagado&&diffDays(p.dueDate)<=7).sort((a,b)=>new Date(a.dueDate)-new Date(b.dueDate));
-  const pagosProximos=pagos.filter(p=>!p.pagado&&diffDays(p.dueDate)>7).sort((a,b)=>new Date(a.dueDate)-new Date(b.dueDate));
+  const pagosProximos=pagos.filter(p=>!p.pagado&&diffDays(p.dueDate)>7&&monthOf(p.dueDate)===curMonth()).sort((a,b)=>new Date(a.dueDate)-new Date(b.dueDate));
   const [showPagos,setShowPagos]=useState(true);
   const [showTxs,setShowTxs]=useState(true);
+  const [hideBalance,setHideBalance]=usePersistState("fa_hideBalance",false);
   const [activeCard,setActiveCard]=useState(0);
   const cardScrollRef=useRef(null);
-  const totalBudget=Object.values(budgets).reduce((a,b)=>a+Number(b||0),0);
-  const limitPct=totalBudget>0?Math.min(gastos/totalBudget*100,100):0;
+  const gustosGasto=Math.abs(txs.filter(t=>t.amount<0&&t.budgetType==="gustos").reduce((a,t)=>a+t.amount,0));
+  const [budgetPcts]=usePersistState("fa_budgetPcts",{fijos:50,gustos:30,ahorro:10,inversiones:10});
+  const totalBudget=Math.max(0,ingresosFijos)*(budgetPcts.gustos/100);
+  const limitPct=totalBudget>0?Math.min(gustosGasto/totalBudget*100,100):0;
   const limitColor=limitPct>=90?danger:limitPct>=50?warning:success;
 
   return (
@@ -547,44 +516,42 @@ function Dashboard(props){
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
         <button onClick={()=>setModal({type:"editHeader"})} style={{width:38,height:38,borderRadius:"50%",border:`0.5px solid ${border}`,background:surf,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Icon name="menu" size={16} color={text}/></button>
         <div style={{display:"flex",gap:8}}>
-          <button onClick={lockApp} style={{width:38,height:38,borderRadius:"50%",border:`0.5px solid ${border}`,background:surf,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Icon name="lock" size={15} color={text}/></button>
-          <button onClick={()=>setDark(v=>!v)} style={{width:38,height:38,borderRadius:"50%",border:`0.5px solid ${border}`,background:surf,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Icon name={dark?"sun":"moon"} size={16} color={text}/></button>
-          <div style={{width:38,height:38,borderRadius:"50%",background:accent,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:14,fontWeight:600}}>{userName.split(" ").map(w=>w[0]).slice(0,2).join("")}</div>
+          <button onClick={()=>setHideBalance(v=>!v)} style={{width:38,height:38,borderRadius:"50%",border:`0.5px solid ${border}`,background:surf,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Icon name={hideBalance?"eyeOff":"eye"} size={16} color={text}/></button>
+          <button onClick={()=>{setDark(v=>!v);try{const c=new(window.AudioContext||window.webkitAudioContext)();const o=c.createOscillator();const g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=660;g.gain.setValueAtTime(0.12,c.currentTime);g.gain.exponentialRampToValueAtTime(0.001,c.currentTime+0.15);o.start(c.currentTime);o.stop(c.currentTime+0.15);}catch(e){}}} style={{width:38,height:38,borderRadius:"50%",border:`0.5px solid ${border}`,background:surf,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Icon name={dark?"sun":"moon"} size={16} color={text}/></button>
+          <div style={{width:38,height:38,borderRadius:"50%",background:accent,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:14,fontWeight:600}}>{userName?userName.split(" ").map(w=>w[0]).slice(0,2).join(""):"?"}</div>
         </div>
       </div>
-      <h1 style={{margin:"0 0 2px",fontSize:26,fontWeight:700,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Hola, {userName.split(" ")[0]}!</h1>
+      <h1 style={{margin:"0 0 2px",fontSize:26,fontWeight:700,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Hola{userName?`, ${userName.split(" ")[0]}!`: "!"}</h1>
       <p style={{margin:"0 0 32px",fontSize:13,color:textMuted,letterSpacing:"normal"}}>{formatDateEs(today())}</p>
 
-      <div style={{marginBottom:22,display:"flex",justifyContent:"space-between",alignItems:"stretch"}}>
+      <div style={{marginBottom:34,display:"flex",justifyContent:"space-between",alignItems:"stretch"}}>
         <div>
           <p style={{margin:0,fontSize:12,color:textMuted}}>Balance Total</p>
-          <p style={{margin:"2px 0 0",fontSize:42,fontWeight:700,color:balance>0?text:balance<0?danger:textMuted,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{fmt(balance).replace("S/ ","S/. ")}</p>
+          <p style={{margin:"2px 0 0",fontSize:42,fontWeight:700,color:balance>0?text:balance<0?danger:textMuted,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{hideBalance?"S/.****":fmt(balance).replace("S/ ","S/. ")}</p>
         </div>
         <div style={{textAlign:"right",display:"flex",flexDirection:"column",justifyContent:"space-between"}}>
           <div>
             <p style={{margin:0,fontSize:10,color:textMuted}}>Ingresos</p>
-            <p style={{margin:"1px 0 0",fontSize:12,fontWeight:500,fontFamily:FONT_BODY,color:success}}>+{fmt(ingresos)}</p>
+            <p style={{margin:"1px 0 0",fontSize:12,fontWeight:500,fontFamily:FONT_BODY,color:success}}>{hideBalance?"S/.****":"+"+fmt(ingresos)}</p>
           </div>
           <div>
             <p style={{margin:0,fontSize:10,color:textMuted}}>Gastos</p>
-            <p style={{margin:"1px 0 0",fontSize:12,fontWeight:500,fontFamily:FONT_BODY,color:danger}}>-{fmt(gastos)}</p>
+            <p style={{margin:"1px 0 0",fontSize:12,fontWeight:500,fontFamily:FONT_BODY,color:danger}}>{hideBalance?"S/.****":"-"+fmt(gastos)}</p>
           </div>
         </div>
       </div>
 
-      {totalBudget>0 && (
-        <div style={{marginBottom:22}}>
-          <p style={{margin:"0 0 4px",fontSize:12,color:textMuted}}>Tu límite mensual</p>
-          <p style={{margin:"0 0 10px",fontSize:20,fontWeight:600,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{fmt(totalBudget)}</p>
-          <div style={{height:8,borderRadius:4,background:surf1,marginBottom:6}}>
-            <div style={{height:8,borderRadius:4,background:limitColor,width:`${limitPct}%`,transition:"width .3s"}}/>
-          </div>
-          <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:textMuted}}>
-            <span>{fmt(gastos)} Utilizados</span>
-            <span>{limitPct.toFixed(0)}%</span>
-          </div>
+      <div style={{marginBottom:42}}>
+        <p style={{margin:"0 0 4px",fontSize:12,color:textMuted}}>Tu límite mensual</p>
+        <p style={{margin:"0 0 10px",fontSize:20,fontWeight:600,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{fmt(totalBudget)}</p>
+        <div style={{height:8,borderRadius:4,background:surf1,marginBottom:6}}>
+          <div style={{height:8,borderRadius:4,background:limitColor,width:`${limitPct}%`,transition:"width .3s"}}/>
         </div>
-      )}
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:textMuted}}>
+          <span>{fmt(gustosGasto)} Utilizados</span>
+          <span>{limitPct.toFixed(0)}%</span>
+        </div>
+      </div>
 
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
         <h3 style={{margin:0,fontSize:14,fontWeight:500,color:textSec,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Tus tarjetas</h3>
@@ -595,24 +562,25 @@ function Dashboard(props){
           <div ref={cardScrollRef} onScroll={()=>{
             const el=cardScrollRef.current;
             if(!el) return;
-            const idx=Math.round(el.scrollLeft/294);
+            const cardW=el.children[0]?.offsetWidth||320;
+            const idx=Math.round(el.scrollLeft/cardW);
             setActiveCard(Math.min(idx,cards.length-1));
-          }} style={{overflowX:"auto",padding:"0 16px 8px 0",scrollbarWidth:"none",display:"flex",gap:14}}>
+          }} style={{overflowX:"auto",padding:"0 16px 8px 0",scrollbarWidth:"none",display:"flex",gap:8,scrollSnapType:"x mandatory",width:"calc(100% + 16px)"}}>
             {cards.map((c,i)=>(
               <div key={c.id} className="card-slide" onClick={()=>setModal({type:"editCard",card:c})} style={{
-                background:c.color,borderRadius:20,padding:"20px 22px",color:"#fff",
-                minWidth:280,flexShrink:0,
-                boxShadow:"none",
+                background:c.color,borderRadius:15,padding:"22px 22px",color:"#fff",
+                minWidth:320,flexShrink:0,scrollSnapAlign:"start",
+                boxShadow:"none",clipPath:"inset(0 round 15px)",WebkitClipPath:"inset(0 round 15px)",
                 cursor:"pointer",
               }}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:28}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:52}}>
                   <Icon name="card" size={20} color="#fff"/>
                   <span style={{fontSize:13,fontWeight:500}}>{c.name}</span>
                 </div>
                 <div>
                   <p style={{margin:"0 0 2px",fontSize:11,opacity:.8}}>Saldo</p>
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-end"}}>
-                    <p style={{margin:0,fontSize:26,fontWeight:700,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{fmt(cardBalance(c.id))}</p>
+                    <p style={{margin:0,fontSize:26,fontWeight:700,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{hideBalance?"S/.****":fmt(cardBalance(c.id))}</p>
                     <div style={{textAlign:"right"}}>
                       <p style={{margin:"0 0 2px",fontSize:10,opacity:.7}}>Tipo</p>
                       <p style={{margin:0,fontSize:12,fontWeight:500,textTransform:"capitalize"}}>{c.type==="credito"?"Crédito":"Débito"}</p>
@@ -625,7 +593,7 @@ function Dashboard(props){
           {cards.length>1 && (
             <div style={{display:"flex",gap:6,justifyContent:"center",marginTop:8}}>
               {cards.map((_,i)=>(
-                <div key={i} style={{width:6,height:6,borderRadius:"50%",background:i===activeCard?"rgba(255,255,255,0.65)":"rgba(255,255,255,0.2)",transition:"all .2s"}}/>
+                <div key={i} style={{width:6,height:6,borderRadius:"50%",background:i===activeCard?textSec:`${textMuted}33`,transition:"all .2s"}}/>
               ))}
             </div>
           )}
@@ -644,10 +612,10 @@ function Dashboard(props){
           <h3 style={{margin:"0 0 10px",fontSize:14,fontWeight:500,color:textSec,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Metas de ahorro</h3>
           <div style={{display:"flex",gap:10,overflowX:"auto",paddingBottom:8,marginBottom:16,scrollbarWidth:"none"}}>
             {metas.map(m=>{
-              const pct=Math.min(m.saved/m.goal*100,100);
+              const pct=m.goal?Math.min(m.saved/m.goal*100,100):0;
               return (
-                <div key={m.id} style={{minWidth:150,background:surf,borderRadius:12,padding:"12px 14px",border:`0.5px solid ${border}`,flexShrink:0}}>
-                  <p style={{margin:"0 0 6px",fontSize:18}}>{m.icon}</p>
+                <div key={m.id} onClick={()=>setModal({type:"editMeta",meta:m})} style={{minWidth:150,background:surf,borderRadius:12,padding:"12px 14px",border:`0.5px solid ${border}`,flexShrink:0,cursor:"pointer"}}>
+                  <span style={{fontSize:22}}>{m.icon}</span>
                   <p style={{margin:"0 0 2px",fontSize:12,fontWeight:500,color:text}}>{m.name}</p>
                   <p style={{margin:"0 0 8px",fontSize:11,color:textMuted}}>{fmt(m.saved)} de {fmt(m.goal)}</p>
                   <div style={{height:5,borderRadius:3,background:surf1}}><div style={{height:5,borderRadius:3,background:pct>=100?success:m.color,width:`${pct}%`,transition:"width .3s"}}/></div>
@@ -659,32 +627,12 @@ function Dashboard(props){
         </div>
       )}
 
-      {hasGastos && (
-        <div>
-          <h3 style={{margin:"0 0 10px",fontSize:14,fontWeight:500,color:textSec,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Gastos por categoría</h3>
-          <div style={{marginBottom:16}}>
-            {cats.filter(c=>gastosCat[c.id]>0).sort((a,b)=>gastosCat[b.id]-gastosCat[a.id]).slice(0,5).map(cat=>{
-              const pct=budgets[cat.id]>0?Math.min(gastosCat[cat.id]/budgets[cat.id]*100,100):0;
-              return (
-                <div key={cat.id} style={{marginBottom:10}}>
-                  <div style={{display:"flex",justifyContent:"space-between",fontSize:13,marginBottom:4,color:text}}>
-                    <span style={{display:"flex",alignItems:"center",gap:6}}><Icon name={cat.icon} size={14} color={text}/>{cat.label}</span>
-                    <span style={{color:textSec}}>{fmt(gastosCat[cat.id])}{budgets[cat.id]>0 && <span style={{color:textMuted}}> / {fmt(budgets[cat.id])}</span>}</span>
-                  </div>
-                  {budgets[cat.id]>0 && <div style={{height:6,borderRadius:4,background:surf1}}><div style={{height:6,borderRadius:4,background:pct>=90?danger:cat.color,width:`${pct}%`,transition:"width .3s"}}/></div>}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
         <h3 style={{margin:0,fontSize:14,fontWeight:500,color:textSec,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Pagos</h3>
-        <button onClick={()=>setShowPagos(v=>!v)} style={{fontSize:12,padding:"5px 8px",borderRadius:8,border:`0.5px solid ${border}`,color:textMuted,background:"none",cursor:"pointer"}}>{showPagos?"▲":"▼"}</button>
+        <button onClick={()=>setShowPagos(v=>!v)} style={{width:28,height:28,borderRadius:"50%",border:`0.5px solid ${border}`,background:surf,display:"flex",alignItems:"center",justifyContent:"center",color:text,cursor:"pointer"}}><Icon name={showPagos?"chevronUp":"chevronDown"} size={14}/></button>
       </div>
       {showPagos && (pagosPendientes.length===0 && pagosProximos.length===0
-        ? <div style={{textAlign:"center",padding:"20px 0 8px",color:textMuted,marginBottom:8}}><p style={{margin:"0 0 4px",fontSize:22}}>📅</p><p style={{margin:0,fontSize:13}}>No tienes pagos registrados</p></div>
+        ? <div style={{textAlign:"center",padding:"20px 0 8px",color:textMuted,marginBottom:8}}><Icon name="calendar" size={22}/><p style={{margin:0,fontSize:13}}>No tienes pagos registrados</p></div>
         : <div style={{marginBottom:16}}>
             {pagosPendientes.map(p=>{
               const days=diffDays(p.dueDate);
@@ -693,20 +641,20 @@ function Dashboard(props){
               const statusText=overdue?`Venció hace ${Math.abs(days)} día${Math.abs(days)!==1?"s":""}`:days===0?"Vence hoy":`Vence en ${days} día${days!==1?"s":""}`;
               const cat=cats.find(c=>c.id===p.cat)||cats[cats.length-1];
               return (
-                <div key={p.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"12px 14px",background:surf,borderRadius:14,marginBottom:8}}>
+                <div key={p.id} onClick={()=>setModal({type:"editPago",pago:p})} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"12px 14px",background:surf,borderRadius:14,marginBottom:8,cursor:"pointer"}}>
                   <div style={{display:"flex",alignItems:"center",gap:12}}>
-                    <div style={{width:40,height:40,borderRadius:"50%",background:surf1,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Icon name={p.icon} size={18} color={text}/></div>
+                    <div style={{width:40,height:40,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Icon name={p.icon} size={18} color={text}/></div>
                     <div>
                       <div style={{display:"flex",alignItems:"center",gap:6}}>
                         <p style={{margin:0,fontSize:13,fontWeight:500,color:text}}>{p.name}</p>
                         {p.recurrente && <span style={{fontSize:9,padding:"2px 6px",borderRadius:6,background:surf1,color:textMuted,fontWeight:500}}>↻</span>}
                       </div>
-                      <p style={{margin:"4px 0 0",fontSize:11,color:textMuted}}>{cat.label} · <span style={{color}}>{statusText}</span></p>
+                      <p style={{margin:"4px 0 0",fontSize:11,color:textMuted}}>{cat.label}{p.cardId?` · ${cards.find(c=>c.id===p.cardId)?.name||""}`:""}{p.budgetType?` · ${{fijos:"Fijo",gustos:"Gusto",ahorro:"Ahorro",inversiones:"Inversión"}[p.budgetType]||p.budgetType}`:""} · <span style={{color}}>{statusText}</span></p>
                     </div>
                   </div>
                   <div style={{textAlign:"right"}}>
                     {p.amount>0 && <p style={{margin:0,fontSize:13,fontWeight:500,color:text}}>{fmt(p.amount)}</p>}
-                    <button onClick={()=>marcarPagado(p,setPagos)} className="pago-btn" style={{fontSize:10,padding:"2px 7px",borderRadius:6,border:`0.5px solid ${success}`,color:success,background:"none",cursor:"pointer",marginTop:3,transition:"all .2s"}}>✓ Pagar</button>
+                    <button onClick={e=>{e.stopPropagation();marcarPagado(p,setPagos,setTxs);}} className="pago-btn" style={{fontSize:10,padding:"2px 7px",borderRadius:6,border:`0.5px solid ${success}`,color:success,background:"none",cursor:"pointer",marginTop:3,transition:"all .2s"}}>✓ Pagar</button>
                   </div>
                 </div>
               );
@@ -717,12 +665,12 @@ function Dashboard(props){
                 {pagosProximos.map(p=>{
                   const cat=cats.find(c=>c.id===p.cat)||cats[cats.length-1];
                   return (
-                    <div key={p.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:surf,borderRadius:14,padding:"12px 14px",marginBottom:8}}>
+                    <div key={p.id} onClick={()=>setModal({type:"editPago",pago:p})} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:surf,borderRadius:14,padding:"12px 14px",marginBottom:8,cursor:"pointer"}}>
                       <div style={{display:"flex",alignItems:"center",gap:12}}>
-                        <div style={{width:40,height:40,borderRadius:"50%",background:surf1,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Icon name={p.icon} size={18} color={text}/></div>
+                        <div style={{width:40,height:40,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Icon name={p.icon} size={18} color={text}/></div>
                         <div>
                           <p style={{margin:0,fontSize:13,fontWeight:500,color:text}}>{p.name}</p>
-                          <p style={{margin:"4px 0 0",fontSize:11,color:textMuted}}>{cat.label}</p>
+                          <p style={{margin:"4px 0 0",fontSize:11,color:textMuted}}>{cat.label}{p.cardId?` · ${cards.find(c=>c.id===p.cardId)?.name||""}`:""}{p.budgetType?` · ${{fijos:"Fijo",gustos:"Gusto",ahorro:"Ahorro",inversiones:"Inversión"}[p.budgetType]||p.budgetType}`:""}</p>
                         </div>
                       </div>
                       <div style={{textAlign:"right"}}>
@@ -739,11 +687,11 @@ function Dashboard(props){
 
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
         <h3 style={{margin:0,fontSize:14,fontWeight:500,color:textSec,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Últimos movimientos</h3>
-        <button onClick={()=>setShowTxs(v=>!v)} style={{fontSize:12,padding:"5px 8px",borderRadius:8,border:`0.5px solid ${border}`,color:textMuted,background:"none",cursor:"pointer"}}>{showTxs?"▲":"▼"}</button>
+        <button onClick={()=>setShowTxs(v=>!v)} style={{width:28,height:28,borderRadius:"50%",border:`0.5px solid ${border}`,background:surf,display:"flex",alignItems:"center",justifyContent:"center",color:text,cursor:"pointer"}}><Icon name={showTxs?"chevronUp":"chevronDown"} size={14}/></button>
       </div>
       {showTxs && (txs.length===0
-        ? <div style={{textAlign:"center",padding:"24px 0 8px",color:textMuted}}><p style={{margin:"0 0 4px",fontSize:22}}>💸</p><p style={{margin:0,fontSize:13}}>Aún no hay movimientos</p></div>
-        : txs.slice(-5).reverse().map(t=><TxRow key={t.id} tx={t} cats={cats} theme={theme}/>)
+        ? <div style={{textAlign:"center",padding:"24px 0 8px",color:textMuted}}><Icon name="list" size={22}/><p style={{margin:"6px 0 0",fontSize:13}}>Aún no hay movimientos</p></div>
+        : txs.slice(-5).reverse().map(t=><TxRow key={t.id} tx={t} cats={cats} theme={theme} setModal={setModal}/>)
       )}
     </div>
   );
@@ -758,196 +706,27 @@ function QuickAction({icon,label,onClick,theme}){
   );
 }
 
-function TxRow({tx,cats,theme}){
-  const text=theme.text, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, success=theme.success;
-  const cat=cats.find(c=>c.id===tx.cat)||{icon:"category",label:tx.cat};
+function TxRow({tx,cats,theme,setModal}){
+  const text=theme.text, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, success=theme.success, danger=theme.danger;
+  const cat=cats.find(c=>c.id===tx.cat)||{icon:"📌",label:tx.cat};
   return (
-    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:surf,borderRadius:14,padding:"12px 14px",marginBottom:8}}>
+    <div onClick={()=>setModal({type:"editTx",tx})} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:surf,borderRadius:14,padding:"12px 14px",marginBottom:8,cursor:"pointer"}}>
       <div style={{display:"flex",alignItems:"center",gap:12}}>
-        <div style={{width:40,height:40,borderRadius:"50%",background:surf1,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Icon name={cat.icon} size={18} color={text}/></div>
+        <div style={{width:40,height:40,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Icon name={cat.icon} size={18} color={text}/></div>
         <div>
           <p style={{margin:0,fontSize:13,fontWeight:500,color:text}}>{tx.desc}</p>
           <p style={{margin:"4px 0 0",fontSize:11,color:textMuted}}>{cat.label}</p>
         </div>
       </div>
       <div style={{textAlign:"right"}}>
-        <p style={{margin:0,fontSize:14,fontWeight:500,color:tx.amount>0?success:text}}>{tx.amount>0?"+":""}{fmt(tx.amount)}</p>
+        <p style={{margin:0,fontSize:14,fontWeight:500,color:tx.amount>0?success:danger}}>{tx.amount>0?"+":""}{fmt(tx.amount)}</p>
         <p style={{margin:"1px 0 0",fontSize:11,color:textMuted}}>{tx.date}</p>
       </div>
     </div>
   );
 }
 
-function Txs({txs,setTxs,cards,setModal,cats,theme}){
-  const text=theme.text, textSec=theme.textSec, textMuted=theme.textMuted, border=theme.border, accent=theme.accent, accentBg=theme.accentBg, accentText=theme.accentText, success=theme.success, danger=theme.danger;
-  const [filter,setFilter]=useState("Todos");
-  const [editingId,setEditingId]=useState(null);
-  const [editForm,setEditForm]=useState({});
-  const filtered=filter==="Todos"?[...txs].reverse():[...txs].filter(t=>t.cat===filter).reverse();
 
-  const startEdit=(t)=>{
-    setEditingId(t.id);
-    setEditForm({desc:t.desc,amount:Math.abs(t.amount),isIncome:t.amount>0,cat:t.cat,date:t.date,cardId:t.cardId||""});
-  };
-  const saveEdit=()=>{
-    const amt=editForm.isIncome?Math.abs(Number(editForm.amount)):-Math.abs(Number(editForm.amount));
-    setTxs(ts=>ts.map(t=>t.id===editingId?{...t,desc:editForm.desc,amount:amt,cat:editForm.cat,date:editForm.date,cardId:editForm.cardId||null}:t));
-    setEditingId(null);
-  };
-
-  const inp={width:"100%",boxSizing:"border-box",padding:"6px 8px",borderRadius:7,border:`0.5px solid ${theme.borderStrong}`,fontSize:12,background:theme.surf1,color:text,marginBottom:6};
-
-  const monthKey=curMonth();
-  const monthExpenseTxs=txs.filter(t=>monthOf(t.date)===monthKey&&t.amount<0);
-  const pieData=cats.map(c=>({
-    name:c.label,
-    value:Math.abs(monthExpenseTxs.filter(t=>t.cat===c.id).reduce((a,t)=>a+t.amount,0)),
-    color:c.color,
-  })).filter(dd=>dd.value>0);
-  const totalPie=pieData.reduce((a,dd)=>a+dd.value,0);
-
-  const year=today().slice(0,4);
-  const MESES=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
-  const barData=MESES.map((m,i)=>{
-    const mk=`${year}-${String(i+1).padStart(2,"0")}`;
-    const total=Math.abs(txs.filter(t=>monthOf(t.date)===mk&&t.amount<0).reduce((a,t)=>a+t.amount,0));
-    return {mes:m,gasto:total};
-  });
-  const hasBarData=barData.some(b=>b.gasto>0);
-
-  const CustomPieTooltip=({active,payload})=>{
-    if(active&&payload&&payload.length){
-      const dd=payload[0].payload;
-      const pct=totalPie>0?((dd.value/totalPie)*100).toFixed(0):0;
-      return <div style={{background:theme.surf,border:`0.5px solid ${border}`,borderRadius:8,padding:"6px 10px",fontSize:12,color:text}}>{dd.name}: {fmt(dd.value)} ({pct}%)</div>;
-    }
-    return null;
-  };
-  const CustomBarTooltip=({active,payload,label})=>{
-    if(active&&payload&&payload.length){
-      return <div style={{background:theme.surf,border:`0.5px solid ${border}`,borderRadius:8,padding:"6px 10px",fontSize:12,color:text}}>{label}: {fmt(payload[0].value)}</div>;
-    }
-    return null;
-  };
-
-  return (
-    <div style={{padding:"20px 16px 0"}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
-        <h2 style={{margin:0,fontSize:20,fontWeight:500,color:text}}>Movimientos</h2>
-        <button onClick={()=>setModal({type:"addTx"})} style={{background:accent,color:"#fff",border:"none",borderRadius:8,padding:"7px 13px",cursor:"pointer",fontSize:13}}>+ Nuevo</button>
-      </div>
-
-      {pieData.length>0 && (
-        <div style={{background:theme.surf,borderRadius:16,border:`0.5px solid ${border}`,padding:"16px",marginBottom:18}}>
-          <p style={{margin:"0 0 4px",fontSize:13,fontWeight:600,color:text}}>Distribución de gastos</p>
-          <p style={{margin:"0 0 8px",fontSize:11,color:textMuted}}>Este mes · Total {fmt(totalPie)}</p>
-          <div style={{display:"flex",alignItems:"center",gap:12}}>
-            <div style={{width:140,height:140,flexShrink:0}}>
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={36} outerRadius={62} paddingAngle={2}>
-                    {pieData.map((entry,i)=><Cell key={i} fill={entry.color}/>)}
-                  </Pie>
-                  <Tooltip content={<CustomPieTooltip/>}/>
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div style={{flex:1,display:"flex",flexDirection:"column",gap:6}}>
-              {[...pieData].sort((a,b)=>b.value-a.value).slice(0,5).map(dd=>{
-                const pct=totalPie>0?((dd.value/totalPie)*100).toFixed(0):0;
-                return (
-                  <div key={dd.name} style={{display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:11}}>
-                    <div style={{display:"flex",alignItems:"center",gap:6}}>
-                      <span style={{width:8,height:8,borderRadius:"50%",background:dd.color,display:"inline-block"}}/>
-                      <span style={{color:textSec}}>{dd.name}</span>
-                    </div>
-                    <span style={{color:textMuted,fontWeight:500}}>{pct}%</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div style={{overflowX:"auto",display:"flex",gap:8,marginBottom:16,paddingBottom:2,scrollbarWidth:"none"}}>
-        {["Todos",...cats.map(c=>c.id)].map(o=>{
-          const cat=cats.find(c=>c.id===o);
-          const active=filter===o;
-          return (
-            <button key={o} onClick={()=>setFilter(o)} style={{flexShrink:0,padding:"5px 12px",borderRadius:20,border:`0.5px solid ${active?accent:border}`,background:active?accentBg:"none",color:active?accentText:textSec,cursor:"pointer",fontSize:12,fontWeight:active?500:400,display:"flex",alignItems:"center",gap:5}}>
-              {cat?<><Icon name={cat.icon} size={12}/>{cat.label}</>:"Todos"}
-            </button>
-          );
-        })}
-      </div>
-      {filtered.length===0 && (
-        <div style={{textAlign:"center",padding:"40px 0",color:textMuted}}><p style={{fontSize:22,margin:"0 0 6px"}}>💸</p><p style={{margin:0,fontSize:13}}>No hay movimientos</p></div>
-      )}
-      {filtered.map(t=>{
-        const cat=cats.find(c=>c.id===t.cat)||{icon:"category",label:t.cat};
-        const card=cards.find(c=>c.id===t.cardId);
-        const isEditing=editingId===t.id;
-        return (
-          <div key={t.id}>
-            {isEditing ? (
-              <div style={{background:theme.surf,borderRadius:12,border:`0.5px solid ${accent}`,padding:"12px 14px",marginBottom:10}}>
-                <p style={{margin:"0 0 8px",fontSize:12,fontWeight:600,color:text}}>Editar movimiento</p>
-                <div style={{display:"flex",gap:8,marginBottom:6}}>
-                  {["Gasto","Ingreso"].map(tp=>(
-                    <button key={tp} onClick={()=>setEditForm(f=>({...f,isIncome:tp==="Ingreso"}))} style={{flex:1,padding:"6px",borderRadius:7,border:`0.5px solid ${editForm.isIncome===(tp==="Ingreso")?accent:border}`,background:editForm.isIncome===(tp==="Ingreso")?accentBg:"none",color:editForm.isIncome===(tp==="Ingreso")?accentText:textSec,cursor:"pointer",fontSize:12}}>{tp}</button>
-                  ))}
-                </div>
-                <input value={editForm.desc} onChange={e=>setEditForm(f=>({...f,desc:e.target.value}))} style={inp} placeholder="Descripción"/>
-                <input type="number" value={editForm.amount} onChange={e=>setEditForm(f=>({...f,amount:e.target.value}))} style={inp} placeholder="Monto"/>
-                <select value={editForm.cat} onChange={e=>setEditForm(f=>({...f,cat:e.target.value}))} style={inp}>{cats.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select>
-                <select value={editForm.cardId||""} onChange={e=>setEditForm(f=>({...f,cardId:e.target.value?Number(e.target.value):null}))} style={inp}><option value="">Sin tarjeta</option>{cards.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
-                <input type="date" value={editForm.date} onChange={e=>setEditForm(f=>({...f,date:e.target.value}))} style={{...inp,marginBottom:8}}/>
-                <div style={{display:"flex",gap:8}}>
-                  <button onClick={()=>setEditingId(null)} style={{flex:1,padding:"7px",borderRadius:7,border:`0.5px solid ${border}`,background:"none",color:textSec,cursor:"pointer",fontSize:12}}>Cancelar</button>
-                  <button onClick={saveEdit} style={{flex:1,padding:"7px",borderRadius:7,border:"none",background:accent,color:"#fff",cursor:"pointer",fontSize:12,fontWeight:500}}>Guardar</button>
-                  <button onClick={()=>{setTxs(ts=>ts.filter(x=>x.id!==t.id));setEditingId(null);}} style={{padding:"7px 10px",borderRadius:7,border:`0.5px solid ${danger}`,background:"none",color:danger,cursor:"pointer",fontSize:12}}><Icon name="trash" size={13}/></button>
-                </div>
-              </div>
-            ) : (
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"11px 0",borderBottom:`0.5px solid ${border}`}}>
-                <div style={{display:"flex",alignItems:"center",gap:10}}>
-                  <Icon name={cat.icon} size={18} color={text}/>
-                  <div><p style={{margin:0,fontSize:13,fontWeight:500,color:text}}>{t.desc}</p><p style={{margin:0,fontSize:11,color:textMuted}}>{cat.label}{card?` · ${card.name}`:""}</p></div>
-                </div>
-                <div style={{display:"flex",alignItems:"center",gap:10}}>
-                  <div style={{textAlign:"right"}}>
-                    <p style={{margin:0,fontWeight:500,fontSize:14,color:t.amount>0?success:text}}>{t.amount>0?"+":""}{fmt(t.amount)}</p>
-                    <p style={{margin:0,fontSize:11,color:textMuted}}>{t.date}</p>
-                  </div>
-                  <button onClick={()=>startEdit(t)} style={{padding:"4px",border:"none",background:"none",cursor:"pointer",color:textMuted}}><Icon name="edit" size={14}/></button>
-                </div>
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {hasBarData && (
-        <div style={{background:theme.surf,borderRadius:16,border:`0.5px solid ${border}`,padding:"16px",marginTop:20,marginBottom:10}}>
-          <p style={{margin:"0 0 4px",fontSize:13,fontWeight:600,color:text}}>Gastos por mes</p>
-          <p style={{margin:"0 0 10px",fontSize:11,color:textMuted}}>Año {year}</p>
-          <div style={{width:"100%",height:180}}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={barData} margin={{top:4,right:4,left:-20,bottom:0}}>
-                <CartesianGrid strokeDasharray="3 3" stroke={border} vertical={false}/>
-                <XAxis dataKey="mes" tick={{fontSize:10,fill:textMuted}} axisLine={{stroke:border}} tickLine={false}/>
-                <YAxis tick={{fontSize:10,fill:textMuted}} axisLine={false} tickLine={false} width={50} tickFormatter={(v)=>v>=1000?`${(v/1000).toFixed(0)}k`:v}/>
-                <Tooltip content={<CustomBarTooltip/>} cursor={{fill:theme.surf1}}/>
-                <Bar dataKey="gasto" fill={accent} radius={[6,6,0,0]} maxBarSize={26}/>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function Cards({cards,setCards,cardBalance,setModal,theme}){
   const text=theme.text, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, border=theme.border, borderStrong=theme.borderStrong, accent=theme.accent, danger=theme.danger;
@@ -956,14 +735,14 @@ function Cards({cards,setCards,cardBalance,setModal,theme}){
   const [editAlert,setEditAlert]=useState(null);
   const [alertVal,setAlertVal]=useState("");
 
-  const startEdit=(c)=>{setEditId(c.id);setEf({name:c.name,type:c.type,limit:c.limit||"",balance:c.balance,cutDay:c.cutDay||""});};
-  const saveEdit=()=>{setCards(cs=>cs.map(c=>c.id===editId?{...c,name:ef.name,type:ef.type,limit:ef.type==="credito"?Number(ef.limit):null,balance:Number(ef.balance),cutDay:ef.cutDay?Number(ef.cutDay):null}:c));setEditId(null);};
+  const startEdit=(c)=>{setEditId(c.id);setEf({name:c.name,type:c.type,limit:c.limit||"",balance:c.balance,cutDay:c.cutDay||"",color:c.color});};
+  const saveEdit=()=>{setCards(cs=>cs.map(c=>c.id===editId?{...c,name:ef.name,type:ef.type,limit:ef.type==="credito"?Number(ef.limit):null,balance:Number(ef.balance),cutDay:ef.cutDay?Number(ef.cutDay):null,color:ef.color}:c));setEditId(null);};
   const inp2={display:"block",width:"100%",boxSizing:"border-box",margin:"4px 0 10px",padding:"7px 10px",borderRadius:8,border:`0.5px solid ${borderStrong}`,fontSize:13,background:surf1,color:text};
 
   return (
     <div style={{padding:"20px 16px 0"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
-        <h2 style={{margin:0,fontSize:20,fontWeight:500,color:text}}>Mis tarjetas</h2>
+        <h2 style={{margin:0,fontSize:22,fontWeight:700,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Mis tarjetas</h2>
         <button onClick={()=>setModal({type:"addCard"})} style={{background:accent,color:"#fff",border:"none",borderRadius:8,padding:"7px 13px",cursor:"pointer",fontSize:13}}>+ Agregar</button>
       </div>
       {cards.length===0 && <div style={{textAlign:"center",padding:"48px 0",color:textMuted}}><p style={{fontSize:32,margin:"0 0 10px"}}>💳</p><p style={{margin:0,fontSize:14}}>Agrega tu primera tarjeta</p></div>}
@@ -971,7 +750,7 @@ function Cards({cards,setCards,cardBalance,setModal,theme}){
         const used=cardBalance(c.id);
         const pct=c.type==="credito"?Math.min(used/c.limit*100,100):null;
         const avail=c.type==="credito"?c.limit-used:used;
-        const nearAlert=c.alertThreshold&&avail<=c.alertThreshold;
+        const nearAlert=c.alertThreshold!=null&&avail<=c.alertThreshold;
         return (
           <div key={c.id} style={{background:surf,borderRadius:16,border:`0.5px solid ${nearAlert?danger:border}`,marginBottom:16,overflow:"hidden"}}>
             <div style={{background:c.color,padding:"16px 20px",color:"#fff"}}>
@@ -996,6 +775,8 @@ function Cards({cards,setCards,cardBalance,setModal,theme}){
                 <label style={{fontSize:11,color:textMuted}}>{ef.type==="credito"?"Saldo actual usado (S/)":"Saldo actual (S/)"}</label>
                 <input type="number" value={ef.balance} onChange={e=>setEf(f=>({...f,balance:e.target.value}))} style={inp2}/>
                 {ef.type==="credito" && (<div><label style={{fontSize:11,color:textMuted}}>Día de corte</label><input type="number" min="1" max="31" value={ef.cutDay} onChange={e=>setEf(f=>({...f,cutDay:e.target.value}))} style={inp2}/></div>)}
+                <label style={{fontSize:11,color:textMuted}}>Color</label>
+                <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"4px 0 10px"}}>{CARD_COLORS.map(c=><button key={c} onClick={()=>setEf(f=>({...f,color:c}))} style={{width:22,height:22,borderRadius:"50%",background:c,border:ef.color===c?`2.5px solid ${text}`:"2px solid transparent",cursor:"pointer"}}/>)}</div>
                 <div style={{display:"flex",gap:8}}>
                   <button onClick={()=>setEditId(null)} style={{flex:1,padding:"8px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",color:theme.textSec,cursor:"pointer",fontSize:12}}>Cancelar</button>
                   <button onClick={saveEdit} style={{flex:1,padding:"8px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontSize:12,fontWeight:500}}>Guardar</button>
@@ -1009,7 +790,7 @@ function Cards({cards,setCards,cardBalance,setModal,theme}){
                 <div>
                   <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:textMuted,marginBottom:6}}><span>Usado</span><span>{pct?.toFixed(0)}%</span></div>
                   <div style={{height:8,borderRadius:4,background:surf1,marginBottom:10}}><div style={{height:8,borderRadius:4,background:pct>=80?danger:c.color,width:`${pct}%`,transition:"width .3s"}}/></div>
-                  {c.cutDay && <p style={{margin:"0 0 10px",fontSize:12,color:textMuted}}>Día de corte: {c.cutDay}</p>}
+                  {c.cutDay != null && <p style={{margin:"0 0 10px",fontSize:12,color:textMuted}}>Día de corte: {c.cutDay}</p>}
                 </div>
               )}
               <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:surf1,borderRadius:8,padding:"8px 12px"}}>
@@ -1033,74 +814,108 @@ function Cards({cards,setCards,cardBalance,setModal,theme}){
   );
 }
 
-function Budget({budgets,gastosCat,setBudgets,cats,setCats,budgetAlerts,setBudgetAlerts,theme}){
-  const text=theme.text, textSec=theme.textSec, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, border=theme.border, borderStrong=theme.borderStrong, accent=theme.accent, accentBg=theme.accentBg, accentText=theme.accentText, danger=theme.danger, warning=theme.warning;
-  const [editing,setEditing]=useState(null);
-  const [val,setVal]=useState("");
-  const [editingAlert,setEditingAlert]=useState(null);
-  const [alertVal,setAlertVal]=useState("");
-  const [showAddCat,setShowAddCat]=useState(false);
-  const [newCat,setNewCat]=useState({label:"",icon:"⭐"});
-  const EMOJIS=["⭐","🎮","✈️","🐾","💼","🎵","🏋️","📱","🌿","💡","🛒","🎁","🍕","☕","🏖️","🎨","💊","🚿"];
+function Budget({pagos,ingresos,ingresosFijos,theme,txs,cats}){
+  const text=theme.text, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, border=theme.border, borderStrong=theme.borderStrong, accent=theme.accent, danger=theme.danger;
+  const [pcts,setPcts]=usePersistState("fa_budgetPcts",{fijos:50,gustos:30,ahorro:10,inversiones:10});
+  const [editingPct,setEditingPct]=useState(false);
+  const [editVals,setEditVals]=useState({...pcts});
+  const [expandedTipo,setExpandedTipo]=useState(null);
+  const mesActual=curMonth();
+  const calcGasto=(tipo)=>Math.abs(txs.filter(t=>monthOf(t.date)===mesActual&&t.amount<0&&t.budgetType===tipo).reduce((a,t)=>a+t.amount,0));
+  const ing=ingresosFijos||1;
+  const items=[
+    {id:"fijos", label:"Gastos fijos", icon:"🏠", pct:pcts.fijos/100, actual:calcGasto("fijos")},
+    {id:"gustos", label:"Gustos", icon:"🎵", pct:pcts.gustos/100, actual:calcGasto("gustos")},
+    {id:"ahorro", label:"Ahorro", icon:"🛡️", pct:pcts.ahorro/100, actual:calcGasto("ahorro")},
+    {id:"inversiones", label:"Inversiones", icon:"🏦", pct:pcts.inversiones/100, actual:calcGasto("inversiones")},
+  ];
+  const sumPcts=Number(editVals.fijos||0)+Number(editVals.gustos||0)+Number(editVals.ahorro||0)+Number(editVals.inversiones||0);
+  const valid=sumPcts===100;
+  const inputStyle={width:56,fontSize:13,padding:"4px 6px",borderRadius:6,border:`0.5px solid ${borderStrong}`,background:surf1,color:text,textAlign:"center"};
   return (
     <div style={{padding:"20px 16px 0"}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
-        <h2 style={{margin:0,fontSize:20,fontWeight:500,color:text}}>Presupuesto</h2>
-        <button onClick={()=>setShowAddCat(v=>!v)} style={{background:showAddCat?accentBg:"none",color:showAddCat?accentText:textSec,border:`0.5px solid ${showAddCat?accent:border}`,borderRadius:8,padding:"7px 12px",cursor:"pointer",fontSize:12,fontWeight:500}}>{showAddCat?"Cancelar":"+ Categoría"}</button>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
+        <h2 style={{margin:0,fontSize:22,fontWeight:700,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Presupuesto</h2>
+        {editingPct ? (
+          <div style={{display:"flex",gap:6}}>
+            <button onClick={()=>{setEditVals({...pcts});setEditingPct(false);}} style={{fontSize:12,padding:"5px 10px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",color:textMuted,cursor:"pointer"}}>Cancelar</button>
+            <button onClick={()=>{const cl={};Object.keys(editVals).forEach(k=>{cl[k]=editVals[k]===""?0:editVals[k];});setPcts(cl);setEditingPct(false);}} style={{fontSize:12,padding:"5px 10px",borderRadius:8,border:"none",background:valid?accent:border,color:"#fff",cursor:valid?"pointer":"default"}}>Listo</button>
+          </div>
+        ) : (
+          <button onClick={()=>{setEditVals({...pcts});setEditingPct(true);}} style={{background:accent,color:"#fff",border:"none",borderRadius:8,padding:"7px 13px",cursor:"pointer",fontSize:13}}>Editar %</button>
+        )}
       </div>
-      <p style={{margin:"0 0 16px",fontSize:13,color:textMuted}}>Define límites y umbrales de alerta</p>
-      {showAddCat && (
+      <p style={{margin:"0 0 16px",fontSize:13,color:textMuted}}>Regla {pcts.fijos}/{pcts.gustos}/{pcts.ahorro}/{pcts.inversiones}</p>
+      {editingPct && (
         <div style={{background:surf,borderRadius:12,border:`0.5px solid ${border}`,padding:"14px 16px",marginBottom:16}}>
-          <p style={{margin:"0 0 10px",fontSize:13,fontWeight:500,color:text}}>Nueva categoría</p>
-          <input value={newCat.label} onChange={e=>setNewCat(n=>({...n,label:e.target.value}))} placeholder="Nombre" style={{width:"100%",boxSizing:"border-box",padding:"8px 10px",borderRadius:8,border:`0.5px solid ${borderStrong}`,fontSize:13,background:surf1,color:text,marginBottom:10}}/>
-          <p style={{margin:"0 0 8px",fontSize:12,color:textMuted}}>Elige un ícono</p>
-          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:12}}>{EMOJIS.map(e=><button key={e} onClick={()=>setNewCat(n=>({...n,icon:e}))} style={{width:36,height:36,fontSize:18,borderRadius:8,border:`0.5px solid ${newCat.icon===e?accent:border}`,background:newCat.icon===e?accentBg:"none",cursor:"pointer"}}>{e}</button>)}</div>
-          <button onClick={()=>{if(!newCat.label.trim())return;const id=newCat.label.trim();const colors=["#2a78d6","#1baf7a","#eda100","#e34948","#4a3aa7","#e87ba4","#898781"];setCats(cs=>[...cs,{id,label:id,icon:newCat.icon,color:colors[cs.length%colors.length],fixed:false}]);setBudgets(b=>({...b,[id]:0}));setBudgetAlerts(a=>({...a,[id]:80}));setNewCat({label:"",icon:"⭐"});setShowAddCat(false);}} style={{width:"100%",padding:"10px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontSize:13,fontWeight:500}}>Crear categoría</button>
+          <p style={{margin:"0 0 10px",fontSize:13,fontWeight:500,color:text}}>Ajustar porcentajes</p>
+          {items.map(t=>(
+            <div key={t.id} style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+              <Icon name={t.icon} size={14} color={textMuted}/>
+              <span style={{fontSize:12,color:text,width:80,flexShrink:0}}>{t.label}</span>
+              <input type="number" min="0" max="100" value={editVals[t.id]} onChange={e=>setEditVals(v=>({...v,[t.id]:e.target.value===""?"":Math.min(100,Math.max(0,Number(e.target.value)))}))} style={inputStyle}/>
+              <span style={{fontSize:11,color:textMuted}}>%</span>
+            </div>
+          ))}
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8}}>
+            <span style={{fontSize:11,color:valid?textMuted:danger}}>Total: {sumPcts}%{!valid && " · debe sumar 100%"}</span>
+            <button onClick={()=>setEditVals({fijos:50,gustos:30,ahorro:10,inversiones:10})} style={{fontSize:11,padding:"4px 8px",borderRadius:6,border:`0.5px solid ${border}`,background:"none",color:textMuted,cursor:"pointer"}}>Restablecer</button>
+          </div>
         </div>
       )}
-      {cats.map(cat=>{
-        const spent=gastosCat[cat.id]||0;
-        const bud=budgets[cat.id]||0;
-        const threshold=budgetAlerts[cat.id]||80;
-        const pct=bud>0?Math.min(spent/bud*100,100):0;
-        const over=spent>bud&&bud>0;
-        const nearWarn=!over&&pct>=threshold&&bud>0;
+      <div style={{background:surf,borderRadius:12,border:`0.5px solid ${border}`,padding:"14px 16px",marginBottom:16}}>
+        <p style={{margin:"0 0 4px",fontSize:12,color:textMuted}}>Ingresos fijos del mes</p>
+        <p style={{margin:0,fontSize:20,fontWeight:600,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{fmt(ingresosFijos)}</p>
+      </div>
+      {items.map(t=>{
+        const bud=ing*t.pct;
+        const pct=t.actual>0?Math.min(t.actual/bud*100,100):0;
+        const over=t.actual>bud;
+        const isExpanded=expandedTipo===t.id;
+        const filteredTxs=txs.filter(x=>monthOf(x.date)===mesActual&&x.amount<0&&x.budgetType===t.id);
         return (
-          <div key={cat.id} style={{background:surf,borderRadius:12,border:`0.5px solid ${over?danger:nearWarn?warning:border}`,padding:"14px 16px",marginBottom:10}}>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-              <div style={{display:"flex",alignItems:"center",gap:6}}>
-                <Icon name={cat.icon} size={16} color={text}/>
-                <span style={{fontSize:14,fontWeight:500,color:text}}>{cat.label}</span>
-                {!cat.fixed && <button onClick={()=>setCats(cs=>cs.filter(c=>c.id!==cat.id))} style={{marginLeft:4,fontSize:11,padding:"2px 7px",borderRadius:6,border:`0.5px solid ${border}`,background:"none",color:danger,cursor:"pointer"}}>✕</button>}
-              </div>
-              {editing===cat.id ? (
-                <div style={{display:"flex",gap:6,alignItems:"center"}}>
-                  <span style={{fontSize:12,color:textMuted}}>S/</span>
-                  <input type="number" value={val} onChange={e=>setVal(e.target.value)} style={{width:80,fontSize:13,padding:"4px 8px",borderRadius:8,border:`0.5px solid ${borderStrong}`,background:surf1,color:text}} autoFocus/>
-                  <button onClick={()=>{setBudgets(b=>({...b,[cat.id]:Number(val)}));setEditing(null);}} style={{fontSize:12,padding:"4px 10px",borderRadius:8,border:`0.5px solid ${accent}`,color:accentText,background:"none",cursor:"pointer"}}>OK</button>
+          <div key={t.id} style={{background:surf,borderRadius:12,border:`0.5px solid ${over?danger:border}`,marginBottom:10}}>
+            <div onClick={()=>setExpandedTipo(isExpanded?null:t.id)} style={{cursor:"pointer",padding:"14px 16px"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+                <div style={{display:"flex",alignItems:"center",gap:6}}>
+                  <Icon name={t.icon} size={16} color={text}/>
+                  <span style={{fontSize:14,fontWeight:500,color:text}}>{t.label}</span>
                 </div>
-              ) : (
-                <button onClick={()=>{setEditing(cat.id);setVal(bud);}} style={{fontSize:12,padding:"4px 10px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",color:textSec,cursor:"pointer"}}>{bud>0?fmt(bud):"Fijar"}</button>
+                <span style={{fontSize:12,fontWeight:500,color:textMuted}}>{t.pct*100}%</span>
+              </div>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:textMuted,marginBottom:4}}>
+                <span style={{color:over?danger:"inherit"}}>{fmt(t.actual)}</span>
+                <span>{fmt(bud)}</span>
+              </div>
+              <div style={{height:6,borderRadius:4,background:surf1,marginBottom:over?8:0}}>
+                <div style={{height:6,borderRadius:4,background:over?danger:accent,width:`${pct}%`,transition:"width .3s"}}/>
+              </div>
+              {over && t.id==="fijos" && (
+                <p style={{margin:"8px 0 0",fontSize:11,color:danger}}>⚠️ Tus gastos fijos exceden el {pcts.fijos}% de tus ingresos por {fmt(t.actual-bud)}</p>
               )}
             </div>
-            {bud>0 && (
-              <div>
-                <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:textMuted,marginBottom:4}}><span style={{color:over?danger:nearWarn?warning:"inherit"}}>{fmt(spent)}</span><span>{fmt(bud)}</span></div>
-                <div style={{height:6,borderRadius:4,background:surf1,marginBottom:10}}><div style={{height:6,borderRadius:4,background:over?danger:nearWarn?warning:cat.color,width:`${pct}%`,transition:"width .3s"}}/></div>
-                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:surf1,borderRadius:8,padding:"7px 10px"}}>
-                  <div style={{display:"flex",alignItems:"center",gap:5}}><Icon name="bell" size={13} color={textMuted}/><span style={{fontSize:11,color:textMuted}}>Alertar al</span></div>
-                  {editingAlert===cat.id ? (
-                    <div style={{display:"flex",gap:6,alignItems:"center"}}>
-                      <input type="number" min="1" max="100" value={alertVal} onChange={e=>setAlertVal(e.target.value)} style={{width:56,fontSize:12,padding:"4px 6px",borderRadius:6,border:`0.5px solid ${borderStrong}`,background:surf1,color:text}} autoFocus/>
-                      <span style={{fontSize:11,color:textMuted}}>%</span>
-                      <button onClick={()=>{setBudgetAlerts(a=>({...a,[cat.id]:Math.min(100,Math.max(1,Number(alertVal)))}));setEditingAlert(null);}} style={{fontSize:11,padding:"4px 8px",borderRadius:6,border:`0.5px solid ${accent}`,color:accentText,background:"none",cursor:"pointer"}}>OK</button>
+            {isExpanded && filteredTxs.length>0 && (
+              <div style={{borderTop:`0.5px solid ${border}`,padding:"8px 16px 14px",display:"flex",flexDirection:"column",gap:8}}>
+                {filteredTxs.map(x=>{
+                  const cat=cats.find(c=>c.id===x.cat)||{icon:"📌",label:x.cat};
+                  return (
+                    <div key={x.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                      <div style={{display:"flex",alignItems:"center",gap:8}}>
+                        <Icon name={cat.icon} size={14} color={text}/>
+                        <div>
+                          <p style={{margin:0,fontSize:12,fontWeight:500,color:text}}>{x.desc}</p>
+                          <p style={{margin:0,fontSize:10,color:textMuted}}>{cat.label} · {x.date}</p>
+                        </div>
+                      </div>
+                      <span style={{fontSize:12,fontWeight:500,color:danger}}>-{fmt(Math.abs(x.amount))}</span>
                     </div>
-                  ) : (
-                    <button onClick={()=>{setEditingAlert(cat.id);setAlertVal(threshold);}} style={{fontSize:12,fontWeight:500,color:accent,background:"none",border:"none",cursor:"pointer"}}>{threshold}%</button>
-                  )}
-                </div>
-                {over && <p style={{margin:"8px 0 0",fontSize:11,color:danger}}>Excediste en {fmt(spent-bud)}</p>}
-                {nearWarn && <p style={{margin:"8px 0 0",fontSize:11,color:warning}}>Cerca del límite ({pct.toFixed(0)}%)</p>}
+                  );
+                })}
+              </div>
+            )}
+            {isExpanded && filteredTxs.length===0 && (
+              <div style={{borderTop:`0.5px solid ${border}`,padding:"12px 16px 14px",textAlign:"center",fontSize:12,color:textMuted}}>
+                Sin movimientos este mes
               </div>
             )}
           </div>
@@ -1110,11 +925,11 @@ function Budget({budgets,gastosCat,setBudgets,cats,setCats,budgetAlerts,setBudge
   );
 }
 
-function PagoRow({p,setPagos,theme,hideLastPaid,cats}){
-  const text=theme.text, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, border=theme.border, borderStrong=theme.borderStrong, accent=theme.accent, accentBg=theme.accentBg, success=theme.success, danger=theme.danger, warning=theme.warning;
+function PagoRow({p,setPagos,setTxs,theme,hideLastPaid,cats,cards}){
+  const text=theme.text, textSec=theme.textSec, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, border=theme.border, borderStrong=theme.borderStrong, accent=theme.accent, accentBg=theme.accentBg, accentText=theme.accentText, success=theme.success, danger=theme.danger, warning=theme.warning;
   const [editing,setEditing]=useState(false);
-  const [ef,setEf]=useState({name:p.name,icon:p.icon,cat:p.cat||cats[cats.length-1]?.id,amount:p.amount||"",dueDate:p.dueDate,alertDays:p.alertDays,recurrente:p.recurrente||false,frecuencia:p.frecuencia||"mensual"});
-  const PAGO_EMOJIS=["bolt","waterDrop","wifi","mobile","house","accountBalance","school","directionsCar","creditCard","healthAndSafety","tv","shoppingCart","sportsEsports","flight","work"];
+  const [ef,setEf]=useState({name:p.name,icon:p.icon,cat:p.cat||cats[cats.length-1]?.id,amount:String(p.amount??""),cardId:p.cardId||null,dueDate:p.dueDate,alertDays:String(p.alertDays??""),recurrente:p.recurrente||false,frecuencia:p.frecuencia||"mensual",budgetType:p.budgetType||""});
+  const PAGO_EMOJIS=["⚡","💧","📶","📱","🏠","🏦","📚","🚗","💳","🏥","📺","🛒","🎮","✈️","💼"];
   const inp={display:"block",width:"100%",boxSizing:"border-box",margin:"4px 0 10px",padding:"7px 10px",borderRadius:8,border:`0.5px solid ${borderStrong}`,fontSize:13,background:surf1,color:text};
   const cat=cats.find(c=>c.id===p.cat)||cats[cats.length-1];
   const days=diffDays(p.dueDate);
@@ -1137,13 +952,26 @@ function PagoRow({p,setPagos,theme,hideLastPaid,cats}){
           </div>
           <label style={{fontSize:11,color:textMuted}}>Categoría</label>
           <select value={ef.cat} onChange={e=>setEf(f=>({...f,cat:e.target.value}))} style={{...inp,margin:"4px 0 10px"}}>{cats.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select>
+          <label style={{fontSize:11,color:textMuted}}>Tarjeta</label>
+          <select value={ef.cardId||""} onChange={e=>setEf(f=>({...f,cardId:e.target.value?Number(e.target.value):null}))} style={{...inp,margin:"4px 0 10px"}}><option value="">Sin tarjeta</option>{cards.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
           <label style={{fontSize:11,color:textMuted}}>Monto (S/) — opcional</label>
           <input type="number" value={ef.amount} onChange={e=>setEf(f=>({...f,amount:e.target.value}))} placeholder="0.00" style={inp}/>
+          <div style={{marginBottom:12}}>
+            <label style={{fontSize:11,color:textMuted}}>Tipo de gasto</label>
+            <div style={{display:"flex",gap:6,margin:"6px 0 0"}}>
+              {[{id:"fijos",label:"Fijo",icon:"🏠"},{id:"gustos",label:"Gusto",icon:"🎵"},{id:"ahorro",label:"Ahorro",icon:"🛡️"},{id:"inversiones",label:"Inversión",icon:"🏦"}].map(t=>
+                <button key={t.id} onClick={()=>setEf(f=>({...f,budgetType:t.id}))} style={{flex:1,padding:"6px 2px",borderRadius:8,border:`0.5px solid ${ef.budgetType===t.id?accent:border}`,background:ef.budgetType===t.id?accentBg:"none",color:ef.budgetType===t.id?accentText:textSec,cursor:"pointer",fontSize:11,display:"flex",flexDirection:"column",alignItems:"center",gap:2}}>
+                  <Icon name={t.icon} size={13}/>
+                  <span>{t.label}</span>
+                </button>
+              )}
+            </div>
+          </div>
           <label style={{fontSize:11,color:textMuted}}>Fecha de vencimiento</label>
-          <input type="date" value={ef.dueDate} onChange={e=>setEf(f=>({...f,dueDate:e.target.value}))} style={inp}/>
+          <DatePicker value={ef.dueDate} onChange={v=>setEf(f=>({...f,dueDate:v}))} theme={theme} style={{margin:"4px 0 10px"}} compact/>
           <label style={{fontSize:11,color:textMuted}}>Avisar con cuántos días de anticipación</label>
           <div style={{display:"flex",alignItems:"center",gap:8,margin:"4px 0 14px"}}>
-            <input type="number" min="1" max="30" value={ef.alertDays} onChange={e=>setEf(f=>({...f,alertDays:Number(e.target.value)}))} style={{...inp,margin:0,width:70}}/>
+            <input type="number" min="1" max="30" value={ef.alertDays} onChange={e=>setEf(f=>({...f,alertDays:e.target.value===""?"":Number(e.target.value)}))} style={{...inp,margin:0,width:70}}/>
             <span style={{fontSize:12,color:textMuted}}>días antes</span>
           </div>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:surf1,borderRadius:8,padding:"8px 10px",marginBottom:ef.recurrente?10:14}}>
@@ -1161,7 +989,7 @@ function PagoRow({p,setPagos,theme,hideLastPaid,cats}){
           )}
           <div style={{display:"flex",gap:8}}>
             <button onClick={()=>setEditing(false)} style={{flex:1,padding:"8px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",color:textMuted,cursor:"pointer",fontSize:12}}>Cancelar</button>
-            <button onClick={()=>{setPagos(ps=>ps.map(x=>x.id===p.id?{...x,name:ef.name,icon:ef.icon,cat:ef.cat,amount:Number(ef.amount)||0,dueDate:ef.dueDate,alertDays:ef.alertDays,recurrente:ef.recurrente,frecuencia:ef.frecuencia}:x));setEditing(false);}} style={{flex:1,padding:"8px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontSize:12,fontWeight:500}}>Guardar</button>
+            <button onClick={()=>{setPagos(ps=>ps.map(x=>x.id===p.id?{...x,name:ef.name,icon:ef.icon,cat:ef.cat,cardId:ef.cardId,budgetType:ef.budgetType,amount:Number(ef.amount)||0,dueDate:ef.dueDate,alertDays:Number(ef.alertDays)||0,recurrente:ef.recurrente,frecuencia:ef.frecuencia}:x));setEditing(false);}} style={{flex:1,padding:"8px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontSize:12,fontWeight:500}}>Guardar</button>
             <button onClick={()=>setPagos(ps=>ps.filter(x=>x.id!==p.id))} style={{padding:"8px 12px",borderRadius:8,border:`0.5px solid ${danger}`,background:"none",color:danger,cursor:"pointer",fontSize:12}}><Icon name="trash" size={13}/></button>
           </div>
         </div>
@@ -1174,7 +1002,7 @@ function PagoRow({p,setPagos,theme,hideLastPaid,cats}){
                 <p style={{margin:0,fontSize:14,fontWeight:500,color:text}}>{p.name}</p>
                 {p.recurrente && <span style={{fontSize:9,padding:"2px 6px",borderRadius:6,background:surf1,color:textMuted,fontWeight:500}}>↻ {FREQ_LABEL[p.frecuencia]||"Mensual"}</span>}
               </div>
-              <p style={{margin:"1px 0 0",fontSize:11,color:textMuted}}>{cat.label}</p>
+              <p style={{margin:"1px 0 0",fontSize:11,color:textMuted}}>{cat.label}{p.cardId?` · ${cards.find(c=>c.id===p.cardId)?.name||""}`:""}{p.budgetType?` · ${{fijos:"Fijo",gustos:"Gusto",ahorro:"Ahorro",inversiones:"Inversión"}[p.budgetType]||p.budgetType}`:""}</p>
               <p style={{margin:"2px 0 0",fontSize:12,color:statusColor,fontWeight:500}}>{statusText}</p>
               <p style={{margin:"1px 0 0",fontSize:11,color:textMuted}}>{formatDateEs(p.dueDate)} · Avisar {p.alertDays} día{p.alertDays!==1?"s":""} antes</p>
               {p.recurrente && p.lastPaidDate && !hideLastPaid && <p style={{margin:"1px 0 0",fontSize:11,color:success}}>Última vez pagado: {formatDateEs(p.lastPaidDate)}</p>}
@@ -1183,7 +1011,7 @@ function PagoRow({p,setPagos,theme,hideLastPaid,cats}){
           <div style={{textAlign:"right",display:"flex",flexDirection:"column",alignItems:"flex-end",gap:6}}>
             {p.amount>0 && <p style={{margin:0,fontSize:14,fontWeight:500,color:text}}>{fmt(p.amount)}</p>}
             <div style={{display:"flex",gap:6}}>
-              {!p.pagado && <button onClick={()=>marcarPagado(p,setPagos)} style={{fontSize:11,padding:"4px 9px",borderRadius:6,border:`0.5px solid ${success}`,color:success,background:"none",cursor:"pointer"}}>✓ Pagar</button>}
+              {!p.pagado && <button onClick={()=>marcarPagado(p,setPagos,setTxs)} style={{fontSize:11,padding:"4px 9px",borderRadius:6,border:`0.5px solid ${success}`,color:success,background:"none",cursor:"pointer"}}>✓ Pagar</button>}
               <button onClick={()=>setEditing(true)} style={{padding:"4px 9px",borderRadius:6,border:`0.5px solid ${border}`,color:text,background:"none",cursor:"pointer",display:"flex",alignItems:"center"}}><Icon name="edit" size={13}/></button>
             </div>
           </div>
@@ -1193,11 +1021,11 @@ function PagoRow({p,setPagos,theme,hideLastPaid,cats}){
   );
 }
 
-function ProximoPagoRow({p,setPagos,theme,cats}){
-  const text=theme.text, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, border=theme.border, borderStrong=theme.borderStrong, accent=theme.accent, accentBg=theme.accentBg, danger=theme.danger;
+function ProximoPagoRow({p,setPagos,theme,cats,cards}){
+  const text=theme.text, textSec=theme.textSec, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, border=theme.border, borderStrong=theme.borderStrong, accent=theme.accent, accentBg=theme.accentBg, accentText=theme.accentText, danger=theme.danger;
   const [editing,setEditing]=useState(false);
-  const [ef,setEf]=useState({name:p.name,icon:p.icon,cat:p.cat||cats[cats.length-1]?.id,amount:p.amount||"",dueDate:p.dueDate,alertDays:p.alertDays,recurrente:p.recurrente||false,frecuencia:p.frecuencia||"mensual"});
-  const PAGO_EMOJIS=["bolt","waterDrop","wifi","mobile","house","accountBalance","school","directionsCar","creditCard","healthAndSafety","tv","shoppingCart","sportsEsports","flight","work"];
+  const [ef,setEf]=useState({name:p.name,icon:p.icon,cat:p.cat||cats[cats.length-1]?.id,amount:String(p.amount??""),cardId:p.cardId||null,dueDate:p.dueDate,alertDays:String(p.alertDays??""),recurrente:p.recurrente||false,frecuencia:p.frecuencia||"mensual",budgetType:p.budgetType||""});
+  const PAGO_EMOJIS=["⚡","💧","📶","📱","🏠","🏦","📚","🚗","💳","🏥","📺","🛒","🎮","✈️","💼"];
   const inp={display:"block",width:"100%",boxSizing:"border-box",margin:"4px 0 10px",padding:"7px 10px",borderRadius:8,border:`0.5px solid ${borderStrong}`,fontSize:13,background:surf1,color:text};
   const cat=cats.find(c=>c.id===p.cat)||cats[cats.length-1];
 
@@ -1212,13 +1040,26 @@ function ProximoPagoRow({p,setPagos,theme,cats}){
       </div>
       <label style={{fontSize:11,color:textMuted}}>Categoría</label>
       <select value={ef.cat} onChange={e=>setEf(f=>({...f,cat:e.target.value}))} style={{...inp,margin:"4px 0 10px"}}>{cats.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select>
+      <label style={{fontSize:11,color:textMuted}}>Tarjeta</label>
+      <select value={ef.cardId||""} onChange={e=>setEf(f=>({...f,cardId:e.target.value?Number(e.target.value):null}))} style={{...inp,margin:"4px 0 10px"}}><option value="">Sin tarjeta</option>{cards.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
       <label style={{fontSize:11,color:textMuted}}>Monto (S/) — opcional</label>
       <input type="number" value={ef.amount} onChange={e=>setEf(f=>({...f,amount:e.target.value}))} placeholder="0.00" style={inp}/>
+      <div style={{marginBottom:12}}>
+        <label style={{fontSize:11,color:textMuted}}>Tipo de gasto</label>
+        <div style={{display:"flex",gap:6,margin:"6px 0 0"}}>
+          {[{id:"fijos",label:"Fijo",icon:"🏠"},{id:"gustos",label:"Gusto",icon:"🎵"},{id:"ahorro",label:"Ahorro",icon:"🛡️"},{id:"inversiones",label:"Inversión",icon:"🏦"}].map(t=>
+            <button key={t.id} onClick={()=>setEf(f=>({...f,budgetType:t.id}))} style={{flex:1,padding:"6px 2px",borderRadius:8,border:`0.5px solid ${ef.budgetType===t.id?accent:border}`,background:ef.budgetType===t.id?accentBg:"none",color:ef.budgetType===t.id?accentText:textSec,cursor:"pointer",fontSize:11,display:"flex",flexDirection:"column",alignItems:"center",gap:2}}>
+              <Icon name={t.icon} size={13}/>
+              <span>{t.label}</span>
+            </button>
+          )}
+        </div>
+      </div>
       <label style={{fontSize:11,color:textMuted}}>Fecha de vencimiento</label>
-      <input type="date" value={ef.dueDate} onChange={e=>setEf(f=>({...f,dueDate:e.target.value}))} style={inp}/>
+      <DatePicker value={ef.dueDate} onChange={v=>setEf(f=>({...f,dueDate:v}))} theme={theme} style={{margin:"4px 0 10px"}} compact/>
       <label style={{fontSize:11,color:textMuted}}>Avisar con cuántos días de anticipación</label>
       <div style={{display:"flex",alignItems:"center",gap:8,margin:"4px 0 14px"}}>
-        <input type="number" min="1" max="30" value={ef.alertDays} onChange={e=>setEf(f=>({...f,alertDays:Number(e.target.value)}))} style={{...inp,margin:0,width:70}}/>
+        <input type="number" min="1" max="30" value={ef.alertDays} onChange={e=>setEf(f=>({...f,alertDays:e.target.value===""?"":Number(e.target.value)}))} style={{...inp,margin:0,width:70}}/>
         <span style={{fontSize:12,color:textMuted}}>días antes</span>
       </div>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:surf1,borderRadius:8,padding:"8px 10px",marginBottom:ef.recurrente?10:14}}>
@@ -1236,7 +1077,7 @@ function ProximoPagoRow({p,setPagos,theme,cats}){
       )}
       <div style={{display:"flex",gap:8}}>
         <button onClick={()=>setEditing(false)} style={{flex:1,padding:"8px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",color:textMuted,cursor:"pointer",fontSize:12}}>Cancelar</button>
-        <button onClick={()=>{setPagos(ps=>ps.map(x=>x.id===p.id?{...x,name:ef.name,icon:ef.icon,cat:ef.cat,amount:Number(ef.amount)||0,dueDate:ef.dueDate,alertDays:ef.alertDays,recurrente:ef.recurrente,frecuencia:ef.frecuencia}:x));setEditing(false);}} style={{flex:1,padding:"8px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontSize:12,fontWeight:500}}>Guardar</button>
+        <button onClick={()=>{setPagos(ps=>ps.map(x=>x.id===p.id?{...x,name:ef.name,icon:ef.icon,cat:ef.cat,cardId:ef.cardId,budgetType:ef.budgetType,amount:Number(ef.amount)||0,dueDate:ef.dueDate,alertDays:Number(ef.alertDays)||0,recurrente:ef.recurrente,frecuencia:ef.frecuencia}:x));setEditing(false);}} style={{flex:1,padding:"8px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontSize:12,fontWeight:500}}>Guardar</button>
         <button onClick={()=>setPagos(ps=>ps.filter(x=>x.id!==p.id))} style={{padding:"8px 12px",borderRadius:8,border:`0.5px solid ${danger}`,background:"none",color:danger,cursor:"pointer",fontSize:12}}><Icon name="trash" size={13}/></button>
       </div>
     </div>
@@ -1248,7 +1089,7 @@ function ProximoPagoRow({p,setPagos,theme,cats}){
         <Icon name={p.icon} size={18} color={text}/>
         <div>
           <p style={{margin:0,fontSize:13,fontWeight:500,color:text}}>{p.name}</p>
-          <p style={{margin:0,fontSize:11,color:textMuted}}>{cat.label}</p>
+          <p style={{margin:0,fontSize:11,color:textMuted}}>{cat.label}{p.cardId?` · ${cards.find(c=>c.id===p.cardId)?.name||""}`:""}{p.budgetType?` · ${{fijos:"Fijo",gustos:"Gusto",ahorro:"Ahorro",inversiones:"Inversión"}[p.budgetType]||p.budgetType}`:""}</p>
         </div>
       </div>
       <div style={{display:"flex",alignItems:"center",gap:10}}>
@@ -1262,7 +1103,7 @@ function ProximoPagoRow({p,setPagos,theme,cats}){
   );
 }
 
-function Pagos({pagos,setPagos,setModal,theme,cats}){
+function Pagos({pagos,setPagos,setTxs,setModal,theme,cats,cards}){
   const text=theme.text, textSec=theme.textSec, textMuted=theme.textMuted, border=theme.border, accent=theme.accent;
   const [filtro,setFiltro]=useState("pendientes");
   const pendientes=pagos.filter(p=>!p.pagado&&diffDays(p.dueDate)<=7).sort((a,b)=>new Date(a.dueDate)-new Date(b.dueDate));
@@ -1272,7 +1113,7 @@ function Pagos({pagos,setPagos,setModal,theme,cats}){
   return (
     <div style={{padding:"20px 16px 0"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
-        <h2 style={{margin:0,fontSize:20,fontWeight:500,color:text}}>Pagos</h2>
+        <h2 style={{margin:0,fontSize:22,fontWeight:700,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Pagos</h2>
         <button onClick={()=>setModal({type:"addPago"})} style={{background:accent,color:"#fff",border:"none",borderRadius:8,padding:"7px 13px",cursor:"pointer",fontSize:13}}>+ Nuevo</button>
       </div>
       <div style={{display:"flex",gap:8,marginBottom:16}}>
@@ -1282,13 +1123,13 @@ function Pagos({pagos,setPagos,setModal,theme,cats}){
       </div>
       {lista.length===0 && (
         <div style={{textAlign:"center",padding:"48px 0",color:textMuted}}>
-          <p style={{fontSize:32,margin:"0 0 10px"}}>📅</p>
-          <p style={{margin:0,fontSize:14}}>{filtro==="pendientes"?"No tienes pagos próximos a vencer":filtro==="proximos"?"No tienes pagos a futuro":"Aún no has marcado pagos"}</p>
+          <Icon name="calendar" size={32}/>
+          <p style={{margin:"10px 0 0",fontSize:14}}>{filtro==="pendientes"?"No tienes pagos próximos a vencer":filtro==="proximos"?"No tienes pagos a futuro":"Aún no has marcado pagos"}</p>
         </div>
       )}
       {filtro==="proximos"
-        ? lista.map(p=><ProximoPagoRow key={p.id} p={p} setPagos={setPagos} theme={theme} cats={cats}/>)
-        : lista.map(p=><PagoRow key={p.id} p={p} setPagos={setPagos} theme={theme} hideLastPaid={filtro==="pendientes"} cats={cats}/>)
+        ? lista.map(p=><ProximoPagoRow key={p.id} p={p} setPagos={setPagos} theme={theme} cats={cats} cards={cards}/>)
+        : lista.map(p=><PagoRow key={p.id} p={p} setPagos={setPagos} setTxs={setTxs} theme={theme} hideLastPaid={filtro==="pendientes"} cats={cats} cards={cards}/>)
       }
     </div>
   );
@@ -1299,28 +1140,28 @@ function Metas({metas,setMetas,setModal,theme}){
   return (
     <div style={{padding:"20px 16px 0"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
-        <h2 style={{margin:0,fontSize:20,fontWeight:500,color:text}}>Metas de ahorro</h2>
+        <h2 style={{margin:0,fontSize:22,fontWeight:700,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Metas de ahorro</h2>
         <button onClick={()=>setModal({type:"addMeta"})} style={{background:accent,color:"#fff",border:"none",borderRadius:8,padding:"7px 13px",cursor:"pointer",fontSize:13}}>+ Nueva</button>
       </div>
-      {metas.length===0 && <div style={{textAlign:"center",padding:"48px 0",color:textMuted}}><p style={{fontSize:32,margin:"0 0 10px"}}>⭐</p><p style={{margin:0,fontSize:14}}>Aún no tienes metas</p></div>}
+      {metas.length===0 && <div style={{textAlign:"center",padding:"48px 0",color:textMuted}}><Icon name="star" size={32}/><p style={{margin:"10px 0 0",fontSize:14}}>Aún no tienes metas</p></div>}
       {metas.map(m=>{
-        const pct=Math.min(m.saved/m.goal*100,100);
+        const pct=m.goal?Math.min(m.saved/m.goal*100,100):0;
         const done=pct>=100;
         const near=pct>=90&&!done;
         return (
-          <div key={m.id} style={{background:surf,borderRadius:16,border:`0.5px solid ${done?success:near?"#eda100":border}`,padding:"18px 20px",marginBottom:14}}>
+          <div key={m.id} onClick={()=>setModal({type:"editMeta",meta:m})} style={{background:surf,borderRadius:16,border:`0.5px solid ${done?success:near?"#eda100":border}`,padding:"18px 20px",marginBottom:14,cursor:"pointer"}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:14}}>
               <div style={{display:"flex",alignItems:"center",gap:10}}>
                 <span style={{fontSize:28}}>{m.icon}</span>
                 <div><p style={{margin:0,fontSize:15,fontWeight:500,color:text}}>{m.name}</p><p style={{margin:0,fontSize:11,color:textMuted}}>Meta: {m.deadline}</p></div>
               </div>
-              <button onClick={()=>setMetas(ms=>ms.filter(x=>x.id!==m.id))} style={{fontSize:12,padding:"4px 8px",borderRadius:6,border:`0.5px solid ${border}`,background:"none",color:danger,cursor:"pointer"}}>✕</button>
+              <button onClick={e=>{e.stopPropagation();setMetas(ms=>ms.filter(x=>x.id!==m.id));}} style={{fontSize:12,padding:"4px 8px",borderRadius:6,border:`0.5px solid ${border}`,background:"none",color:danger,cursor:"pointer"}}>✕</button>
             </div>
             <div style={{display:"flex",justifyContent:"space-between",fontSize:13,marginBottom:6}}><span style={{color:textSec}}>{fmt(m.saved)} ahorrado</span><span style={{color:textMuted}}>de {fmt(m.goal)}</span></div>
             <div style={{height:10,borderRadius:6,background:surf1,marginBottom:8}}><div style={{height:10,borderRadius:6,background:done?success:near?"#eda100":m.color,width:`${pct}%`,transition:"width .4s"}}/></div>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <span style={{fontSize:12,fontWeight:600,color:done?success:near?"#eda100":textMuted}}>{pct.toFixed(0)}% {done?"¡Completada!":near?"¡Casi llegas!":""}</span>
-              {!done && <button onClick={()=>setModal({type:"abonarMeta",meta:m})} style={{fontSize:12,padding:"6px 12px",borderRadius:8,border:`0.5px solid ${accent}`,color:accent,background:"none",cursor:"pointer",fontWeight:500}}>+ Abonar</button>}
+              {!done && <button onClick={e=>{e.stopPropagation();setModal({type:"abonarMeta",meta:m});}} style={{fontSize:12,padding:"6px 12px",borderRadius:8,border:`0.5px solid ${accent}`,color:accent,background:"none",cursor:"pointer",fontWeight:500}}>+ Abonar</button>}
             </div>
           </div>
         );
@@ -1329,24 +1170,27 @@ function Metas({metas,setMetas,setModal,theme}){
   );
 }
 
-function Modal({modal,setModal,cards,setCards,txs,setTxs,cats,metas,setMetas,pagos,setPagos,theme,userName,setUserName}){
+function Modal({modal,setModal,cards,setCards,txs,setTxs,cats,metas,setMetas,pagos,setPagos,theme,userName,setUserName,lockApp}){
   const text=theme.text, textSec=theme.textSec, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, border=theme.border, borderStrong=theme.borderStrong, accent=theme.accent, accentBg=theme.accentBg, accentText=theme.accentText, danger=theme.danger;
-  const [form,setForm]=useState({date:today(),desc:"",amount:"",cat:cats[0]?.id||"Comida",cardId:null,type:"debito",isIncome:modal.isIncome||false,icon:"🎯",goal:"",saved:"",deadline:today(),color:"#2a78d6",pagoIcon:"bolt",alertDays:3,dueDate:today(),recurrente:false,frecuencia:"mensual"});
+  const [form,setForm]=useState({date:today(),desc:"",amount:"",cat:cats[0]?.id||"Comida",cardId:null,type:"debito",isIncome:modal.isIncome||false,recurrence:"unico",budgetType:"gustos",icon:"🎯",goal:"",saved:"",deadline:today(),color:"#2a78d6",pagoIcon:"⚡",alertDays:3,dueDate:today(),recurrente:false,frecuencia:"mensual"});
   const [localName,setLocalName]=useState(userName);
-  const [ef,setEf]=useState({name:"",balance:0,limit:"",cutDay:""});
-  useEffect(()=>{if(modal.type==="editCard"&&modal.card)setEf({name:modal.card.name,balance:modal.card.balance,limit:modal.card.limit||"",cutDay:modal.card.cutDay||""});},[modal]);
+  const [ef,setEf]=useState({name:"",balance:"",limit:"",cutDay:""});
+  useEffect(()=>{if(modal.type==="editCard"&&modal.card)setEf({name:modal.card.name,balance:String(modal.card.balance),limit:String(modal.card.limit??""),cutDay:String(modal.card.cutDay??""),color:modal.card.color});},[modal]);
+  useEffect(()=>{if(modal.type==="editTx"&&modal.tx){const t=modal.tx;setForm({desc:t.desc,amount:String(Math.abs(t.amount)),isIncome:t.amount>0,cat:t.cat,date:t.date,cardId:t.cardId||null,budgetType:t.budgetType||"",recurrence:t.recurrence||"unico"});}},[modal]);
+  useEffect(()=>{if(modal.type==="editPago"&&modal.pago){const p=modal.pago;setForm({desc:p.name,amount:String(p.amount||""),pagoIcon:p.icon||"⚡",cat:p.cat||"Comida",cardId:p.cardId||null,budgetType:p.budgetType||"gustos",dueDate:p.dueDate,alertDays:p.alertDays??3,recurrente:p.recurrente||false,frecuencia:p.frecuencia||"mensual"});}},[modal]);
+  useEffect(()=>{if(modal.type==="editMeta"&&modal.meta){const m=modal.meta;setForm({desc:m.name,icon:m.icon,goal:String(m.goal||""),saved:String(m.saved||""),deadline:m.deadline,color:m.color});}},[modal]);
   const close=()=>setModal(null);
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
   const overlay={position:"fixed",inset:0,background:"rgba(0,0,0,.55)",zIndex:100,display:"flex",alignItems:"flex-end",justifyContent:"center"};
   const sheet={background:surf,borderRadius:"16px 16px 0 0",padding:"24px 20px",width:"100%",maxWidth:390,boxSizing:"border-box",maxHeight:"85vh",overflowY:"auto"};
   const inp={display:"block",width:"100%",boxSizing:"border-box",margin:"6px 0 12px",padding:"8px 10px",borderRadius:8,border:`0.5px solid ${borderStrong}`,fontSize:14,background:surf1,color:text};
   const sel={display:"block",width:"100%",marginTop:6,padding:"8px 10px",borderRadius:8,border:`0.5px solid ${borderStrong}`,fontSize:13,background:surf1,color:text};
-  const META_EMOJIS=["🎯","✈️","🏠","🚗","💻","🎓","💍","🏖️","🛡️","💪","🎸","📷"];
-  const PAGO_EMOJIS=["bolt","waterDrop","wifi","mobile","house","accountBalance","school","directionsCar","creditCard","healthAndSafety","tv","shoppingCart","sportsEsports","flight","work"];
+  const META_ICONS=["🎯","✈️","🏠","🚗","💻","🎓","💎","☀️","🛡️","💪","🎵","📸"];
+  const PAGO_EMOJIS=["⚡","💧","📶","📱","🏠","🏦","📚","🚗","💳","🏥","📺","🛒","🎮","✈️","💼"];
   const COLORS=["#2a78d6","#1baf7a","#eda100","#e34948","#4a3aa7","#e87ba4"];
 
   if(modal.type==="editHeader") return (
-    <div style={overlay}><div style={sheet}>
+    <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
       <h3 style={{margin:"0 0 6px",fontWeight:500,color:text}}>Editar nombre</h3>
       <p style={{margin:"0 0 20px",fontSize:13,color:textMuted}}>Personaliza el nombre que aparece en el encabezado</p>
       <label style={{fontSize:12,color:textMuted}}>Tu nombre</label>
@@ -1355,35 +1199,125 @@ function Modal({modal,setModal,cards,setCards,txs,setTxs,cats,metas,setMetas,pag
         <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
         <button onClick={()=>{setUserName(localName);close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
       </div>
+      <div style={{marginTop:20,borderTop:`0.5px solid ${border}`,paddingTop:16}}>
+        <button onClick={()=>{close();lockApp();}} style={{width:"100%",padding:"12px",borderRadius:8,border:`0.5px solid ${danger}`,background:"none",color:danger,cursor:"pointer",fontSize:13}}>Cerrar sesión</button>
+      </div>
     </div></div>
   );
 
   if(modal.type==="addTx") return (
-    <div style={overlay}><div style={sheet}>
+    <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
       <h3 style={{margin:"0 0 20px",fontWeight:500,color:text}}>Nuevo movimiento</h3>
-      <label style={{fontSize:12,color:textMuted}}>Tipo</label>
-      <div style={{display:"flex",gap:8,margin:"6px 0 14px"}}>
-        {["Gasto","Ingreso"].map(t=><button key={t} onClick={()=>set("isIncome",t==="Ingreso")} style={{flex:1,padding:"8px",borderRadius:8,border:`0.5px solid ${form.isIncome===(t==="Ingreso")?accent:border}`,background:form.isIncome===(t==="Ingreso")?accentBg:"none",color:form.isIncome===(t==="Ingreso")?accentText:textSec,cursor:"pointer",fontSize:13}}>{t}</button>)}
-      </div>
+      {typeof modal.isIncome==="boolean" ? (
+        <div style={{display:"flex",alignItems:"center",gap:8,margin:"6px 0 14px"}}>
+          <span style={{fontSize:12,color:textMuted,flexShrink:0}}>Tipo</span>
+          <span style={{padding:"5px 12px",borderRadius:8,background:accentBg,color:accentText,fontSize:13}}>{modal.isIncome?"Ingreso":"Gasto"}</span>
+        </div>
+      ) : (
+        <div>
+          <label style={{fontSize:12,color:textMuted}}>Tipo</label>
+          <div style={{display:"flex",gap:8,margin:"6px 0 14px"}}>
+            {["Gasto","Ingreso"].map(t=><button key={t} onClick={()=>set("isIncome",t==="Ingreso")} style={{flex:1,padding:"8px",borderRadius:8,border:`0.5px solid ${form.isIncome===(t==="Ingreso")?accent:border}`,background:form.isIncome===(t==="Ingreso")?accentBg:"none",color:form.isIncome===(t==="Ingreso")?accentText:textSec,cursor:"pointer",fontSize:13}}>{t}</button>)}
+          </div>
+        </div>
+      )}
       <label style={{fontSize:12,color:textMuted}}>Descripción</label>
       <input value={form.desc} onChange={e=>set("desc",e.target.value)} placeholder="Ej. Almuerzo" style={inp}/>
       <label style={{fontSize:12,color:textMuted}}>Monto (S/)</label>
       <input type="number" value={form.amount} onChange={e=>set("amount",e.target.value)} placeholder="0.00" style={inp}/>
+      {!form.isIncome && (
+        <div style={{marginBottom:12}}>
+          <label style={{fontSize:12,color:textMuted}}>Tipo de gasto</label>
+          <div style={{display:"flex",gap:8,margin:"6px 0 0"}}>
+            {[{id:"fijos",label:"Fijo",icon:"🏠"},{id:"gustos",label:"Gusto",icon:"🎵"},{id:"ahorro",label:"Ahorro",icon:"🛡️"},{id:"inversiones",label:"Inversión",icon:"🏦"}].map(t=>
+              <button key={t.id} onClick={()=>set("budgetType",t.id)} style={{flex:1,padding:"8px 4px",borderRadius:8,border:`0.5px solid ${form.budgetType===t.id?accent:border}`,background:form.budgetType===t.id?accentBg:"none",color:form.budgetType===t.id?accentText:textSec,cursor:"pointer",fontSize:12,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+                <Icon name={t.icon} size={14}/>
+                <span>{t.label}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {form.isIncome && (
+        <div style={{marginBottom:12}}>
+          <label style={{fontSize:12,color:textMuted,marginBottom:6,display:"block"}}>Repetición</label>
+          <div style={{display:"flex",gap:6}}>
+            {["mensual","quincenal","unico"].map(f=>
+              <button key={f} onClick={()=>set("recurrence",f)} style={{flex:1,padding:"7px 4px",borderRadius:8,border:`0.5px solid ${form.recurrence===f?accent:border}`,background:form.recurrence===f?accentBg:"none",color:form.recurrence===f?accentText:textSec,cursor:"pointer",fontSize:12}}>
+                {f==="mensual"?"Mensual":f==="quincenal"?"Quincenal":"Único"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
         <div><label style={{fontSize:12,color:textMuted}}>Categoría</label><select value={form.cat} onChange={e=>set("cat",e.target.value)} style={sel}>{cats.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></div>
         <div><label style={{fontSize:12,color:textMuted}}>Tarjeta</label><select value={form.cardId||""} onChange={e=>set("cardId",e.target.value?Number(e.target.value):null)} style={sel}><option value="">Sin tarjeta</option>{cards.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
       </div>
       <label style={{fontSize:12,color:textMuted}}>Fecha</label>
-      <input type="date" value={form.date} onChange={e=>set("date",e.target.value)} style={inp}/>
+      <DatePicker value={form.date} onChange={v=>set("date",v)} theme={theme} style={{margin:"6px 0 12px"}}/>
       <div style={{display:"flex",gap:10,marginTop:4}}>
         <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
-        <button onClick={()=>{if(!form.desc||!form.amount)return;const amt=form.isIncome?Math.abs(Number(form.amount)):-Math.abs(Number(form.amount));setTxs(t=>[...t,{id:Date.now(),date:form.date,desc:form.desc,amount:amt,cat:form.cat,cardId:form.cardId}]);close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
+        <button onClick={()=>{if(!form.desc||!form.amount)return;const amt=form.isIncome?Math.abs(Number(form.amount)):-Math.abs(Number(form.amount));setTxs(t=>[...t,{id:uid(),date:form.date,desc:form.desc,amount:amt,cat:form.cat,cardId:form.cardId,fijo:form.isIncome&&form.recurrence!=="unico",recurrence:form.isIncome?form.recurrence:null,budgetType:form.isIncome?null:form.budgetType}]);close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
       </div>
     </div></div>
   );
 
+  if(modal.type==="editTx" && modal.tx){
+    const t=modal.tx;
+    return (
+    <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
+      <h3 style={{margin:"0 0 20px",fontWeight:500,color:text}}>Editar movimiento</h3>
+      <div style={{display:"flex",alignItems:"center",gap:8,margin:"6px 0 14px"}}>
+        <span style={{fontSize:12,color:textMuted,flexShrink:0}}>Tipo</span>
+        <span style={{padding:"5px 12px",borderRadius:8,background:accentBg,color:accentText,fontSize:13}}>{form.isIncome?"Ingreso":"Gasto"}</span>
+      </div>
+      <label style={{fontSize:12,color:textMuted}}>Descripción</label>
+      <input value={form.desc} onChange={e=>set("desc",e.target.value)} placeholder="Ej. Almuerzo" style={inp}/>
+      <label style={{fontSize:12,color:textMuted}}>Monto (S/)</label>
+      <input type="number" value={form.amount} onChange={e=>set("amount",e.target.value)} placeholder="0.00" style={inp}/>
+      {!form.isIncome && (
+        <div style={{marginBottom:12}}>
+          <label style={{fontSize:12,color:textMuted}}>Tipo de gasto</label>
+          <div style={{display:"flex",gap:8,margin:"6px 0 0"}}>
+            {[{id:"fijos",label:"Fijo",icon:"🏠"},{id:"gustos",label:"Gusto",icon:"🎵"},{id:"ahorro",label:"Ahorro",icon:"🛡️"},{id:"inversiones",label:"Inversión",icon:"🏦"}].map(bt=>
+              <button key={bt.id} onClick={()=>set("budgetType",bt.id)} style={{flex:1,padding:"8px 4px",borderRadius:8,border:`0.5px solid ${form.budgetType===bt.id?accent:border}`,background:form.budgetType===bt.id?accentBg:"none",color:form.budgetType===bt.id?accentText:textSec,cursor:"pointer",fontSize:12,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+                <Icon name={bt.icon} size={14}/>
+                <span>{bt.label}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {form.isIncome && (
+        <div style={{marginBottom:12}}>
+          <label style={{fontSize:12,color:textMuted,marginBottom:6,display:"block"}}>Repetición</label>
+          <div style={{display:"flex",gap:6}}>
+            {["mensual","quincenal","unico"].map(f=>
+              <button key={f} onClick={()=>set("recurrence",f)} style={{flex:1,padding:"7px 4px",borderRadius:8,border:`0.5px solid ${form.recurrence===f?accent:border}`,background:form.recurrence===f?accentBg:"none",color:form.recurrence===f?accentText:textSec,cursor:"pointer",fontSize:12}}>
+                {f==="mensual"?"Mensual":f==="quincenal"?"Quincenal":"Único"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+        <div><label style={{fontSize:12,color:textMuted}}>Categoría</label><select value={form.cat} onChange={e=>set("cat",e.target.value)} style={sel}>{cats.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></div>
+        <div><label style={{fontSize:12,color:textMuted}}>Tarjeta</label><select value={form.cardId||""} onChange={e=>set("cardId",e.target.value?Number(e.target.value):null)} style={sel}><option value="">Sin tarjeta</option>{cards.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+      </div>
+      <label style={{fontSize:12,color:textMuted}}>Fecha</label>
+      <DatePicker value={form.date} onChange={v=>set("date",v)} theme={theme} style={{margin:"6px 0 12px"}}/>
+      <div style={{display:"flex",gap:10,marginTop:4}}>
+        <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
+        <button onClick={()=>{if(!form.desc||!form.amount)return;const amt=form.isIncome?Math.abs(Number(form.amount)):-Math.abs(Number(form.amount));setTxs(ts=>ts.map(x=>x.id===t.id?{...x,desc:form.desc,amount:amt,cat:form.cat,date:form.date,cardId:form.cardId||null,recurrence:form.isIncome?form.recurrence:null,budgetType:form.isIncome?null:form.budgetType,fijo:form.isIncome&&form.recurrence!=="unico"}:x));close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
+        <button onClick={()=>{setTxs(ts=>ts.filter(x=>x.id!==t.id));close();}} style={{padding:"12px",borderRadius:8,border:`0.5px solid ${danger}`,background:"none",cursor:"pointer",color:danger}}><Icon name="trash" size={16}/></button>
+      </div>
+    </div></div>
+  );
+  }
+
   if(modal.type==="addCard") return (
-    <div style={overlay}><div style={sheet}>
+    <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
       <h3 style={{margin:"0 0 20px",fontWeight:500,color:text}}>Nueva tarjeta</h3>
       <label style={{fontSize:12,color:textMuted}}>Nombre</label>
       <input value={form.desc} onChange={e=>set("desc",e.target.value)} placeholder="Ej. BCP Mastercard" style={inp}/>
@@ -1393,9 +1327,11 @@ function Modal({modal,setModal,cards,setCards,txs,setTxs,cats,metas,setMetas,pag
       </div>
       <label style={{fontSize:12,color:textMuted}}>{form.type==="credito"?"Límite de crédito (S/)":"Saldo inicial (S/)"}</label>
       <input type="number" value={form.amount} onChange={e=>set("amount",e.target.value)} placeholder="0.00" style={inp}/>
+      <label style={{fontSize:12,color:textMuted}}>Color</label>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"6px 0 14px"}}>{CARD_COLORS.map(c=><button key={c} onClick={()=>set("color",c)} style={{width:28,height:28,borderRadius:"50%",background:c,border:form.color===c?`3px solid ${text}`:"3px solid transparent",cursor:"pointer"}}/>)}</div>
       <div style={{display:"flex",gap:10,marginTop:4}}>
         <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
-        <button onClick={()=>{if(!form.desc||!form.amount)return;const colors=["#2a78d6","#1baf7a","#eda100","#e34948","#4a3aa7"];setCards(cs=>[...cs,{id:Date.now(),name:form.desc,type:form.type,limit:form.type==="credito"?Number(form.amount):null,balance:Number(form.amount),cutDay:form.type==="credito"?15:null,color:colors[cs.length%colors.length],alertThreshold:0}]);close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
+        <button onClick={()=>{if(!form.desc||!form.amount)return;setCards(cs=>[...cs,{id:uid(),name:form.desc,type:form.type,limit:form.type==="credito"?Number(form.amount):null,balance:Number(form.amount),cutDay:form.type==="credito"?15:null,color:form.color,alertThreshold:0}]);close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
       </div>
     </div></div>
   );
@@ -1403,21 +1339,26 @@ function Modal({modal,setModal,cards,setCards,txs,setTxs,cats,metas,setMetas,pag
   if(modal.type==="editCard"){
     const c=modal.card;
     return (
-      <div style={overlay}><div style={sheet}>
+      <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
         <h3 style={{margin:"0 0 20px",fontWeight:500,color:text}}>Editar tarjeta</h3>
-        <label style={{fontSize:12,color:textMuted}}>Nombre</label>
-        <input value={ef.name} onChange={e=>setEf(f=>({...f,name:e.target.value}))} style={inp}/>
-        <label style={{fontSize:12,color:textMuted}}>{c.type==="credito"?"Límite de crédito (S/)":"Saldo (S/)"}</label>
-        <input type="number" value={ef.balance} onChange={e=>setEf(f=>({...f,balance:e.target.value}))} style={inp}/>
-        {c.type==="credito" && <>
-          <label style={{fontSize:12,color:textMuted}}>Límite (S/)</label>
-          <input type="number" value={ef.limit} onChange={e=>setEf(f=>({...f,limit:e.target.value}))} style={inp}/>
-          <label style={{fontSize:12,color:textMuted}}>Día de corte</label>
-          <input type="number" min="1" max="31" value={ef.cutDay} onChange={e=>setEf(f=>({...f,cutDay:e.target.value}))} style={inp}/>
-        </>}
-        <div style={{display:"flex",gap:10}}>
-          <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
-          <button onClick={()=>{setCards(cs=>cs.map(x=>x.id===c.id?{...x,name:ef.name,balance:Number(ef.balance),limit:c.type==="credito"?Number(ef.limit):null,cutDay:ef.cutDay?Number(ef.cutDay):null}:x));close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
+      <label style={{fontSize:12,color:textMuted}}>Nombre</label>
+      <input value={ef.name} onChange={e=>setEf(f=>({...f,name:e.target.value}))} style={inp}/>
+      <label style={{fontSize:12,color:textMuted}}>{c.type==="credito"?"Límite de crédito (S/)":"Saldo (S/)"}</label>
+      <input type="number" value={ef.balance} onChange={e=>setEf(f=>({...f,balance:e.target.value}))} style={inp}/>
+      {c.type==="credito" && <>
+        <label style={{fontSize:12,color:textMuted}}>Límite (S/)</label>
+        <input type="number" value={ef.limit} onChange={e=>setEf(f=>({...f,limit:e.target.value}))} style={inp}/>
+        <label style={{fontSize:12,color:textMuted}}>Día de corte</label>
+        <input type="number" min="1" max="31" value={ef.cutDay} onChange={e=>setEf(f=>({...f,cutDay:e.target.value}))} style={inp}/>
+      </>}
+      <label style={{fontSize:12,color:textMuted}}>Color</label>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"6px 0 14px"}}>{CARD_COLORS.map(c=>{
+        const sel=(ef.color||c.color||"#2a78d6")===c;
+        return <button key={c} onClick={()=>setEf(f=>({...f,color:c}))} style={{width:28,height:28,borderRadius:"50%",background:c,border:sel?`3px solid ${text}`:"3px solid transparent",cursor:"pointer"}}/>;
+      })}</div>
+      <div style={{display:"flex",gap:10}}>
+        <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
+        <button onClick={()=>{setCards(cs=>cs.map(x=>x.id===c.id?{...x,name:ef.name,balance:Number(ef.balance),limit:c.type==="credito"?Number(ef.limit):null,cutDay:ef.cutDay?Number(ef.cutDay):null,color:ef.color||c.color}:x));close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
           <button onClick={()=>{setCards(cs=>cs.filter(x=>x.id!==c.id));close();}} style={{padding:"12px",borderRadius:8,border:`0.5px solid ${danger}`,background:"none",cursor:"pointer",color:danger}}><Icon name="trash" size={16}/></button>
         </div>
       </div></div>
@@ -1425,7 +1366,7 @@ function Modal({modal,setModal,cards,setCards,txs,setTxs,cats,metas,setMetas,pag
   }
 
   if(modal.type==="addPago") return (
-    <div style={overlay}><div style={sheet}>
+    <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
       <h3 style={{margin:"0 0 20px",fontWeight:500,color:text}}>Nuevo pago</h3>
       <label style={{fontSize:12,color:textMuted}}>Nombre del pago</label>
       <input value={form.desc} onChange={e=>set("desc",e.target.value)} placeholder="Ej. Luz, Netflix, Alquiler..." style={inp}/>
@@ -1433,13 +1374,25 @@ function Modal({modal,setModal,cards,setCards,txs,setTxs,cats,metas,setMetas,pag
       <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"6px 0 14px"}}>{PAGO_EMOJIS.map(e=><button key={e} onClick={()=>set("pagoIcon",e)} style={{width:38,height:38,borderRadius:8,border:`0.5px solid ${form.pagoIcon===e?accent:border}`,background:form.pagoIcon===e?accentBg:"none",color:text,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name={e} size={20}/></button>)}</div>
       <label style={{fontSize:12,color:textMuted}}>Categoría</label>
       <select value={form.cat} onChange={e=>set("cat",e.target.value)} style={{...sel,marginBottom:14}}>{cats.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select>
+      <label style={{fontSize:12,color:textMuted}}>Tarjeta</label>
+      <select value={form.cardId||""} onChange={e=>set("cardId",e.target.value?Number(e.target.value):null)} style={{...sel,marginBottom:14}}><option value="">Sin tarjeta</option>{cards.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
       <label style={{fontSize:12,color:textMuted}}>Monto (S/) — opcional</label>
       <input type="number" value={form.amount} onChange={e=>set("amount",e.target.value)} placeholder="0.00" style={inp}/>
+      <div style={{marginBottom:12}}>
+        <label style={{fontSize:12,color:textMuted}}>Tipo de gasto</label>
+        <div style={{display:"flex",gap:8,margin:"6px 0 0"}}>
+          {[{id:"fijos",label:"Fijo",icon:"🏠"},{id:"gustos",label:"Gusto",icon:"🎵"},{id:"ahorro",label:"Ahorro",icon:"🛡️"},{id:"inversiones",label:"Inversión",icon:"🏦"}].map(t=>
+            <button key={t.id} onClick={()=>set("budgetType",t.id)} style={{flex:1,padding:"8px 4px",borderRadius:8,border:`0.5px solid ${form.budgetType===t.id?accent:border}`,background:form.budgetType===t.id?accentBg:"none",color:form.budgetType===t.id?accentText:textSec,cursor:"pointer",fontSize:12,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+              <Icon name={t.icon} size={14}/>
+              <span>{t.label}</span>
+            </button>
+          )}
+        </div>
+      </div>
       <label style={{fontSize:12,color:textMuted}}>Fecha de vencimiento</label>
-      <input type="date" value={form.dueDate} onChange={e=>set("dueDate",e.target.value)} style={inp}/>
-      <label style={{fontSize:12,color:textMuted}}>Avisarme con cuántos días de anticipación</label>
+      <DatePicker value={form.dueDate} onChange={v=>set("dueDate",v)} theme={theme} style={{margin:"6px 0 12px"}}/>
       <div style={{display:"flex",alignItems:"center",gap:10,margin:"6px 0 16px"}}>
-        <input type="number" min="1" max="30" value={form.alertDays} onChange={e=>set("alertDays",Number(e.target.value))} style={{...inp,margin:0,width:80}}/>
+        <input type="number" min="1" max="30" value={form.alertDays} onChange={e=>set("alertDays",e.target.value===""?"":Number(e.target.value))} style={{...inp,margin:0,width:80}}/>
         <span style={{fontSize:13,color:textMuted}}>días antes</span>
       </div>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:surf1,borderRadius:8,padding:"10px 12px",marginBottom:form.recurrente?10:20}}>
@@ -1457,38 +1410,118 @@ function Modal({modal,setModal,cards,setCards,txs,setTxs,cats,metas,setMetas,pag
       )}
       <div style={{display:"flex",gap:10}}>
         <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
-        <button onClick={()=>{if(!form.desc||!form.dueDate)return;setPagos(ps=>[...ps,{id:Date.now(),name:form.desc,icon:form.pagoIcon,cat:form.cat,amount:Number(form.amount)||0,dueDate:form.dueDate,alertDays:form.alertDays||3,pagado:false,recurrente:form.recurrente,frecuencia:form.frecuencia}]);close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
+        <button onClick={()=>{if(!form.desc||!form.dueDate)return;setPagos(ps=>[...ps,{id:uid(),name:form.desc,icon:form.pagoIcon,cat:form.cat,cardId:form.cardId,budgetType:form.budgetType,amount:Number(form.amount)||0,dueDate:form.dueDate,alertDays:Number(form.alertDays)||0,pagado:false,recurrente:form.recurrente,frecuencia:form.frecuencia}]);close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
       </div>
     </div></div>
   );
 
+  if(modal.type==="editPago" && modal.pago){
+    const p=modal.pago;
+    return (
+    <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
+      <h3 style={{margin:"0 0 20px",fontWeight:500,color:text}}>Editar pago</h3>
+      <label style={{fontSize:12,color:textMuted}}>Nombre del pago</label>
+      <input value={form.desc} onChange={e=>set("desc",e.target.value)} placeholder="Ej. Luz, Netflix, Alquiler..." style={inp}/>
+      <label style={{fontSize:12,color:textMuted}}>Ícono</label>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"6px 0 14px"}}>{PAGO_EMOJIS.map(e=><button key={e} onClick={()=>set("pagoIcon",e)} style={{width:38,height:38,borderRadius:8,border:`0.5px solid ${form.pagoIcon===e?accent:border}`,background:form.pagoIcon===e?accentBg:"none",color:text,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name={e} size={20}/></button>)}</div>
+      <label style={{fontSize:12,color:textMuted}}>Categoría</label>
+      <select value={form.cat} onChange={e=>set("cat",e.target.value)} style={{...sel,marginBottom:14}}>{cats.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select>
+      <label style={{fontSize:12,color:textMuted}}>Tarjeta</label>
+      <select value={form.cardId||""} onChange={e=>set("cardId",e.target.value?Number(e.target.value):null)} style={{...sel,marginBottom:14}}><option value="">Sin tarjeta</option>{cards.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <label style={{fontSize:12,color:textMuted}}>Monto (S/) — opcional</label>
+      <input type="number" value={form.amount} onChange={e=>set("amount",e.target.value)} placeholder="0.00" style={inp}/>
+      <div style={{marginBottom:12}}>
+        <label style={{fontSize:12,color:textMuted}}>Tipo de gasto</label>
+        <div style={{display:"flex",gap:8,margin:"6px 0 0"}}>
+          {[{id:"fijos",label:"Fijo",icon:"🏠"},{id:"gustos",label:"Gusto",icon:"🎵"},{id:"ahorro",label:"Ahorro",icon:"🛡️"},{id:"inversiones",label:"Inversión",icon:"🏦"}].map(bt=>
+            <button key={bt.id} onClick={()=>set("budgetType",bt.id)} style={{flex:1,padding:"8px 4px",borderRadius:8,border:`0.5px solid ${form.budgetType===bt.id?accent:border}`,background:form.budgetType===bt.id?accentBg:"none",color:form.budgetType===bt.id?accentText:textSec,cursor:"pointer",fontSize:12,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+              <Icon name={bt.icon} size={14}/>
+              <span>{bt.label}</span>
+            </button>
+          )}
+        </div>
+      </div>
+      <label style={{fontSize:12,color:textMuted}}>Fecha de vencimiento</label>
+      <DatePicker value={form.dueDate} onChange={v=>set("dueDate",v)} theme={theme} style={{margin:"6px 0 12px"}}/>
+      <div style={{display:"flex",alignItems:"center",gap:10,margin:"6px 0 16px"}}>
+        <input type="number" min="1" max="30" value={form.alertDays} onChange={e=>set("alertDays",e.target.value===""?"":Number(e.target.value))} style={{...inp,margin:0,width:80}}/>
+        <span style={{fontSize:13,color:textMuted}}>días antes</span>
+      </div>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:surf1,borderRadius:8,padding:"10px 12px",marginBottom:form.recurrente?10:20}}>
+        <span style={{fontSize:13,color:text}}>Pago recurrente</span>
+        <button onClick={()=>set("recurrente",!form.recurrente)} style={{width:40,height:23,borderRadius:12,border:"none",background:form.recurrente?accent:border,position:"relative",cursor:"pointer"}}>
+          <span style={{position:"absolute",top:2,left:form.recurrente?19:2,width:19,height:19,borderRadius:"50%",background:"#fff",transition:"left .15s"}}/>
+        </button>
+      </div>
+      {form.recurrente && (
+        <div style={{display:"flex",gap:8,marginBottom:20}}>
+          {["semanal","mensual","anual"].map(fr=>(
+            <button key={fr} onClick={()=>set("frecuencia",fr)} style={{flex:1,padding:"8px",borderRadius:8,border:`0.5px solid ${form.frecuencia===fr?accent:border}`,background:form.frecuencia===fr?accentBg:"none",color:form.frecuencia===fr?accentText:textSec,cursor:"pointer",fontSize:12,textTransform:"capitalize"}}>{fr}</button>
+          ))}
+        </div>
+      )}
+      <div style={{display:"flex",gap:10}}>
+        <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
+        <button onClick={()=>{if(!form.desc||!form.dueDate)return;setPagos(ps=>ps.map(x=>x.id===p.id?{...x,name:form.desc,icon:form.pagoIcon,cat:form.cat,cardId:form.cardId,budgetType:form.budgetType,amount:Number(form.amount)||0,dueDate:form.dueDate,alertDays:Number(form.alertDays)||0,pagado:p.pagado,recurrente:form.recurrente,frecuencia:form.frecuencia}:x));close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
+        <button onClick={()=>{setPagos(ps=>ps.filter(x=>x.id!==p.id));close();}} style={{padding:"12px",borderRadius:8,border:`0.5px solid ${danger}`,background:"none",cursor:"pointer",color:danger}}><Icon name="trash" size={16}/></button>
+      </div>
+    </div></div>
+  );
+  }
+
   if(modal.type==="addMeta") return (
-    <div style={overlay}><div style={sheet}>
+    <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
       <h3 style={{margin:"0 0 20px",fontWeight:500,color:text}}>Nueva meta de ahorro</h3>
       <label style={{fontSize:12,color:textMuted}}>Nombre</label>
       <input value={form.desc} onChange={e=>set("desc",e.target.value)} placeholder="Ej. Viaje a Europa" style={inp}/>
       <label style={{fontSize:12,color:textMuted}}>Ícono</label>
-      <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"6px 0 14px"}}>{META_EMOJIS.map(e=><button key={e} onClick={()=>set("icon",e)} style={{width:38,height:38,fontSize:20,borderRadius:8,border:`0.5px solid ${form.icon===e?accent:border}`,background:form.icon===e?accentBg:"none",cursor:"pointer"}}>{e}</button>)}</div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"6px 0 14px"}}>{META_ICONS.map(e=>(<button key={e} onClick={()=>set("icon",e)} style={{width:38,height:38,borderRadius:8,border:`0.5px solid ${form.icon===e?accent:border}`,background:form.icon===e?accentBg:"none",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",fontSize:18}}>{e}</button>))}</div>
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
         <div><label style={{fontSize:12,color:textMuted}}>Monto objetivo (S/)</label><input type="number" value={form.goal} onChange={e=>set("goal",e.target.value)} placeholder="0.00" style={{...inp,margin:"6px 0 0"}}/></div>
         <div><label style={{fontSize:12,color:textMuted}}>Ya ahorrado (S/)</label><input type="number" value={form.saved} onChange={e=>set("saved",e.target.value)} placeholder="0.00" style={{...inp,margin:"6px 0 0"}}/></div>
       </div>
       <label style={{fontSize:12,color:textMuted}}>Fecha límite</label>
-      <input type="date" value={form.deadline} onChange={e=>set("deadline",e.target.value)} style={inp}/>
+      <DatePicker value={form.deadline} onChange={v=>set("deadline",v)} theme={theme} style={{margin:"6px 0 12px"}}/>
       <label style={{fontSize:12,color:textMuted}}>Color</label>
       <div style={{display:"flex",gap:8,margin:"6px 0 16px"}}>{COLORS.map(c=><button key={c} onClick={()=>set("color",c)} style={{width:28,height:28,borderRadius:"50%",background:c,border:form.color===c?`3px solid ${text}`:"3px solid transparent",cursor:"pointer"}}/>)}</div>
       <div style={{display:"flex",gap:10}}>
         <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
-        <button onClick={()=>{if(!form.desc||!form.goal)return;setMetas(ms=>[...ms,{id:Date.now(),name:form.desc,icon:form.icon,goal:Number(form.goal),saved:Number(form.saved)||0,deadline:form.deadline,color:form.color}]);close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Crear meta</button>
+        <button onClick={()=>{if(!form.desc||!form.goal)return;setMetas(ms=>[...ms,{id:uid(),name:form.desc,icon:form.icon,goal:Number(form.goal),saved:Number(form.saved)||0,deadline:form.deadline,color:form.color}]);close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Crear meta</button>
       </div>
     </div></div>
   );
 
+  if(modal.type==="editMeta"){
+    const m=modal.meta;
+    return (
+      <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
+        <h3 style={{margin:"0 0 20px",fontWeight:500,color:text}}>Editar meta</h3>
+        <label style={{fontSize:12,color:textMuted}}>Nombre</label>
+        <input value={form.desc} onChange={e=>set("desc",e.target.value)} placeholder="Ej. Viaje a Europa" style={inp}/>
+        <label style={{fontSize:12,color:textMuted}}>Ícono</label>
+        <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"6px 0 14px"}}>{META_ICONS.map(e=>(<button key={e} onClick={()=>set("icon",e)} style={{width:38,height:38,borderRadius:8,border:`0.5px solid ${form.icon===e?accent:border}`,background:form.icon===e?accentBg:"none",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",fontSize:18}}>{e}</button>))}</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+          <div><label style={{fontSize:12,color:textMuted}}>Monto objetivo (S/)</label><input type="number" value={form.goal} onChange={e=>set("goal",e.target.value)} placeholder="0.00" style={{...inp,margin:"6px 0 0"}}/></div>
+          <div><label style={{fontSize:12,color:textMuted}}>Ya ahorrado (S/)</label><input type="number" value={form.saved} onChange={e=>set("saved",e.target.value)} placeholder="0.00" style={{...inp,margin:"6px 0 0"}}/></div>
+        </div>
+        <label style={{fontSize:12,color:textMuted}}>Fecha límite</label>
+        <DatePicker value={form.deadline} onChange={v=>set("deadline",v)} theme={theme} style={{margin:"6px 0 12px"}}/>
+        <label style={{fontSize:12,color:textMuted}}>Color</label>
+        <div style={{display:"flex",gap:8,margin:"6px 0 16px"}}>{COLORS.map(c=><button key={c} onClick={()=>set("color",c)} style={{width:28,height:28,borderRadius:"50%",background:c,border:form.color===c?`3px solid ${text}`:"3px solid transparent",cursor:"pointer"}}/>)}</div>
+        <div style={{display:"flex",gap:10}}>
+          <button onClick={close} style={{flex:1,padding:"12px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",cursor:"pointer",color:textSec}}>Cancelar</button>
+          <button onClick={()=>{if(!form.desc||!form.goal)return;setMetas(ms=>ms.map(x=>x.id===m.id?{...x,name:form.desc,icon:form.icon,goal:Number(form.goal),saved:Number(form.saved),deadline:form.deadline,color:form.color}:x));close();}} style={{flex:1,padding:"12px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer",fontWeight:500}}>Guardar</button>
+          <button onClick={()=>{setMetas(ms=>ms.filter(x=>x.id!==m.id));close();}} style={{padding:"12px",borderRadius:8,border:`0.5px solid ${danger}`,background:"none",cursor:"pointer",color:danger}}><Icon name="trash" size={16}/></button>
+        </div>
+      </div></div>
+    );
+  }
+
   if(modal.type==="abonarMeta"){
     const m=modal.meta;
     return (
-      <div style={overlay}><div style={sheet}>
-        <h3 style={{margin:"0 0 6px",fontWeight:500,color:text}}>{m.icon} {m.name}</h3>
+      <div style={overlay} onClick={close}><div style={sheet} onClick={e=>e.stopPropagation()}>
+        <h3 style={{margin:"0 0 6px",fontWeight:500,color:text,display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:22}}>{m.icon}</span> {m.name}</h3>
         <p style={{margin:"0 0 20px",fontSize:13,color:textMuted}}>Ahorrado: {fmt(m.saved)} de {fmt(m.goal)}</p>
         <label style={{fontSize:12,color:textMuted}}>Monto a abonar (S/)</label>
         <input type="number" value={form.amount} onChange={e=>set("amount",e.target.value)} placeholder="0.00" style={inp} autoFocus/>
