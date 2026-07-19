@@ -506,8 +506,8 @@ function Dashboard(props){
   const [activeCard,setActiveCard]=useState(0);
   const cardScrollRef=useRef(null);
   const gustosGasto=Math.abs(txs.filter(t=>t.amount<0&&t.budgetType==="gustos").reduce((a,t)=>a+t.amount,0));
-  const [budgetPcts]=usePersistState("fa_budgetPcts",{fijos:50,gustos:30,ahorro:10,inversiones:10});
-  const totalBudget=Math.max(0,ingresosFijos)*(budgetPcts.gustos/100);
+  const [budgetAmts]=usePersistState("fa_budgetAmounts",{fijos:0,gustos:0,ahorro:0,inversiones:0});
+  const totalBudget=budgetAmts.gustos||0;
   const limitPct=totalBudget>0?Math.min(gustosGasto/totalBudget*100,100):0;
   const limitColor=limitPct>=90?danger:limitPct>=50?warning:success;
 
@@ -541,17 +541,19 @@ function Dashboard(props){
         </div>
       </div>
 
-      <div style={{marginBottom:42}}>
-        <p style={{margin:"0 0 4px",fontSize:12,color:textMuted}}>Tu límite mensual</p>
-        <p style={{margin:"0 0 10px",fontSize:20,fontWeight:600,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{fmt(totalBudget)}</p>
-        <div style={{height:8,borderRadius:4,background:surf1,marginBottom:6}}>
-          <div style={{height:8,borderRadius:4,background:limitColor,width:`${limitPct}%`,transition:"width .3s"}}/>
+      {totalBudget>0 && (
+        <div style={{marginBottom:42}}>
+          <p style={{margin:"0 0 4px",fontSize:12,color:textMuted}}>Tu límite mensual</p>
+          <p style={{margin:"0 0 10px",fontSize:20,fontWeight:600,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{fmt(totalBudget)}</p>
+          <div style={{height:8,borderRadius:4,background:surf1,marginBottom:6}}>
+            <div style={{height:8,borderRadius:4,background:limitColor,width:`${limitPct}%`,transition:"width .3s"}}/>
+          </div>
+          <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:textMuted}}>
+            <span>{fmt(gustosGasto)} Utilizados</span>
+            <span>{limitPct.toFixed(0)}%</span>
+          </div>
         </div>
-        <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:textMuted}}>
-          <span>{fmt(gustosGasto)} Utilizados</span>
-          <span>{limitPct.toFixed(0)}%</span>
-        </div>
-      </div>
+      )}
 
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
         <h3 style={{margin:0,fontSize:14,fontWeight:500,color:textSec,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Tus tarjetas</h3>
@@ -816,50 +818,46 @@ function Cards({cards,setCards,cardBalance,setModal,theme}){
 
 function Budget({pagos,ingresos,ingresosFijos,theme,txs,cats}){
   const text=theme.text, textMuted=theme.textMuted, surf=theme.surf, surf1=theme.surf1, border=theme.border, borderStrong=theme.borderStrong, accent=theme.accent, danger=theme.danger;
-  const [pcts,setPcts]=usePersistState("fa_budgetPcts",{fijos:50,gustos:30,ahorro:10,inversiones:10});
-  const [editingPct,setEditingPct]=useState(false);
-  const [editVals,setEditVals]=useState({...pcts});
+  const [budgetAmts,setBudgetAmts]=usePersistState("fa_budgetAmounts",{fijos:0,gustos:0,ahorro:0,inversiones:0});
+  const [editingAmt,setEditingAmt]=useState(false);
+  const [editVals,setEditVals]=useState({...budgetAmts});
   const [expandedTipo,setExpandedTipo]=useState(null);
   const mesActual=curMonth();
   const calcGasto=(tipo)=>Math.abs(txs.filter(t=>monthOf(t.date)===mesActual&&t.amount<0&&t.budgetType===tipo).reduce((a,t)=>a+t.amount,0));
-  const ing=ingresosFijos||1;
   const items=[
-    {id:"fijos", label:"Gastos fijos", icon:"🏠", pct:pcts.fijos/100, actual:calcGasto("fijos")},
-    {id:"gustos", label:"Gustos", icon:"🎵", pct:pcts.gustos/100, actual:calcGasto("gustos")},
-    {id:"ahorro", label:"Ahorro", icon:"🛡️", pct:pcts.ahorro/100, actual:calcGasto("ahorro")},
-    {id:"inversiones", label:"Inversiones", icon:"🏦", pct:pcts.inversiones/100, actual:calcGasto("inversiones")},
+    {id:"fijos", label:"Gastos fijos", icon:"🏠", limit:budgetAmts.fijos, actual:calcGasto("fijos")},
+    {id:"gustos", label:"Gustos", icon:"🎵", limit:budgetAmts.gustos, actual:calcGasto("gustos")},
+    {id:"ahorro", label:"Ahorro", icon:"🛡️", limit:budgetAmts.ahorro, actual:calcGasto("ahorro")},
+    {id:"inversiones", label:"Inversiones", icon:"🏦", limit:budgetAmts.inversiones, actual:calcGasto("inversiones")},
   ];
-  const sumPcts=Number(editVals.fijos||0)+Number(editVals.gustos||0)+Number(editVals.ahorro||0)+Number(editVals.inversiones||0);
-  const valid=sumPcts===100;
   const inputStyle={width:56,fontSize:13,padding:"4px 6px",borderRadius:6,border:`0.5px solid ${borderStrong}`,background:surf1,color:text,textAlign:"center"};
   return (
     <div style={{padding:"20px 16px 0"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
         <h2 style={{margin:0,fontSize:22,fontWeight:700,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>Presupuesto</h2>
-        {editingPct ? (
+        {editingAmt ? (
           <div style={{display:"flex",gap:6}}>
-            <button onClick={()=>{setEditVals({...pcts});setEditingPct(false);}} style={{fontSize:12,padding:"5px 10px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",color:textMuted,cursor:"pointer"}}>Cancelar</button>
-            <button onClick={()=>{const cl={};Object.keys(editVals).forEach(k=>{cl[k]=editVals[k]===""?0:editVals[k];});setPcts(cl);setEditingPct(false);}} style={{fontSize:12,padding:"5px 10px",borderRadius:8,border:"none",background:valid?accent:border,color:"#fff",cursor:valid?"pointer":"default"}}>Listo</button>
+            <button onClick={()=>{setEditVals({...budgetAmts});setEditingAmt(false);}} style={{fontSize:12,padding:"5px 10px",borderRadius:8,border:`0.5px solid ${border}`,background:"none",color:textMuted,cursor:"pointer"}}>Cancelar</button>
+            <button onClick={()=>{const cl={};Object.keys(editVals).forEach(k=>{cl[k]=editVals[k]===""?0:Number(editVals[k]);});setBudgetAmts(cl);setEditingAmt(false);}} style={{fontSize:12,padding:"5px 10px",borderRadius:8,border:"none",background:accent,color:"#fff",cursor:"pointer"}}>Listo</button>
           </div>
         ) : (
-          <button onClick={()=>{setEditVals({...pcts});setEditingPct(true);}} style={{background:accent,color:"#fff",border:"none",borderRadius:8,padding:"7px 13px",cursor:"pointer",fontSize:13}}>Editar %</button>
+          <button onClick={()=>{setEditVals({...budgetAmts});setEditingAmt(true);}} style={{background:accent,color:"#fff",border:"none",borderRadius:8,padding:"7px 13px",cursor:"pointer",fontSize:13}}>Ajustar límites</button>
         )}
       </div>
-      <p style={{margin:"0 0 16px",fontSize:13,color:textMuted}}>Regla {pcts.fijos}/{pcts.gustos}/{pcts.ahorro}/{pcts.inversiones}</p>
-      {editingPct && (
+      <p style={{margin:"0 0 16px",fontSize:13,color:textMuted}}>Límites mensuales</p>
+      {editingAmt && (
         <div style={{background:surf,borderRadius:12,border:`0.5px solid ${border}`,padding:"14px 16px",marginBottom:16}}>
-          <p style={{margin:"0 0 10px",fontSize:13,fontWeight:500,color:text}}>Ajustar porcentajes</p>
+          <p style={{margin:"0 0 10px",fontSize:13,fontWeight:500,color:text}}>Ajustar montos</p>
           {items.map(t=>(
             <div key={t.id} style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
               <Icon name={t.icon} size={14} color={textMuted}/>
               <span style={{fontSize:12,color:text,width:80,flexShrink:0}}>{t.label}</span>
-              <input type="number" min="0" max="100" value={editVals[t.id]} onChange={e=>setEditVals(v=>({...v,[t.id]:e.target.value===""?"":Math.min(100,Math.max(0,Number(e.target.value)))}))} style={inputStyle}/>
-              <span style={{fontSize:11,color:textMuted}}>%</span>
+              <input type="number" min="0" value={editVals[t.id]} onChange={e=>setEditVals(v=>({...v,[t.id]:e.target.value===""?"":Math.max(0,Number(e.target.value))}))} style={{...inputStyle,width:100}}/>
+              <span style={{fontSize:11,color:textMuted}}>S/</span>
             </div>
           ))}
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8}}>
-            <span style={{fontSize:11,color:valid?textMuted:danger}}>Total: {sumPcts}%{!valid && " · debe sumar 100%"}</span>
-            <button onClick={()=>setEditVals({fijos:50,gustos:30,ahorro:10,inversiones:10})} style={{fontSize:11,padding:"4px 8px",borderRadius:6,border:`0.5px solid ${border}`,background:"none",color:textMuted,cursor:"pointer"}}>Restablecer</button>
+          <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",marginTop:8}}>
+            <button onClick={()=>setEditVals({fijos:0,gustos:0,ahorro:0,inversiones:0})} style={{fontSize:11,padding:"4px 8px",borderRadius:6,border:`0.5px solid ${border}`,background:"none",color:textMuted,cursor:"pointer"}}>Restablecer</button>
           </div>
         </div>
       )}
@@ -868,9 +866,10 @@ function Budget({pagos,ingresos,ingresosFijos,theme,txs,cats}){
         <p style={{margin:0,fontSize:20,fontWeight:600,color:text,fontFamily:FONT_DISPLAY,letterSpacing:"-0.02em"}}>{fmt(ingresosFijos)}</p>
       </div>
       {items.map(t=>{
-        const bud=ing*t.pct;
-        const pct=t.actual>0?Math.min(t.actual/bud*100,100):0;
-        const over=t.actual>bud;
+        const hasLimit=t.limit>0;
+        const bud=hasLimit?t.limit:Infinity;
+        const pct=hasLimit&&t.actual>0?Math.min(t.actual/bud*100,100):0;
+        const over=hasLimit&&t.actual>bud;
         const isExpanded=expandedTipo===t.id;
         const filteredTxs=txs.filter(x=>monthOf(x.date)===mesActual&&x.amount<0&&x.budgetType===t.id);
         return (
@@ -881,17 +880,18 @@ function Budget({pagos,ingresos,ingresosFijos,theme,txs,cats}){
                   <Icon name={t.icon} size={16} color={text}/>
                   <span style={{fontSize:14,fontWeight:500,color:text}}>{t.label}</span>
                 </div>
-                <span style={{fontSize:12,fontWeight:500,color:textMuted}}>{t.pct*100}%</span>
               </div>
               <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:textMuted,marginBottom:4}}>
                 <span style={{color:over?danger:"inherit"}}>{fmt(t.actual)}</span>
-                <span>{fmt(bud)}</span>
+                {hasLimit?<span>{fmt(bud)}</span>:<span style={{color:textMuted}}>Sin límite</span>}
               </div>
-              <div style={{height:6,borderRadius:4,background:surf1,marginBottom:over?8:0}}>
-                <div style={{height:6,borderRadius:4,background:over?danger:accent,width:`${pct}%`,transition:"width .3s"}}/>
-              </div>
+              {hasLimit && (
+                <div style={{height:6,borderRadius:4,background:surf1,marginBottom:over?8:0}}>
+                  <div style={{height:6,borderRadius:4,background:over?danger:accent,width:`${pct}%`,transition:"width .3s"}}/>
+                </div>
+              )}
               {over && t.id==="fijos" && (
-                <p style={{margin:"8px 0 0",fontSize:11,color:danger}}>⚠️ Tus gastos fijos exceden el {pcts.fijos}% de tus ingresos por {fmt(t.actual-bud)}</p>
+                <p style={{margin:"8px 0 0",fontSize:11,color:danger}}>⚠️ Tus gastos fijos exceden el límite por {fmt(t.actual-bud)}</p>
               )}
             </div>
             {isExpanded && filteredTxs.length>0 && (
