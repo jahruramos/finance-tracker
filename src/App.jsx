@@ -326,11 +326,7 @@ export default function App(){
   const [metas,setMetas]=usePersistState("fa_metas",[]);
   const [pagos,setPagos]=usePersistState("fa_pagos",[]);
   const [modal,setModal]=useState(null);
-  const [shownAlerts,setShownAlerts]=useState(new Set());
-  const [visibleAlerts,setVisibleAlerts]=useState([]);
   const [userName,setUserName]=usePersistState("fa_userName","");
-  const prevAlerts=useRef([]);
-  const alertTimers=useRef([]);
 
   const monthTxs=txs.filter(t=>monthOf(t.date)===curMonth());
   const ingresos=monthTxs.filter(t=>t.amount>0).reduce((a,t)=>a+t.amount,0);
@@ -348,46 +344,6 @@ export default function App(){
     const earned=txs.filter(t=>t.cardId===cid&&t.amount>0).reduce((a,t)=>a+t.amount,0);
     return card.type==="debito"?card.balance+earned-spent:card.balance+spent;
   };
-
-  useEffect(()=>{
-    const newAlerts=[];
-    cards.forEach(c=>{
-      const used=cardBalance(c.id);
-      if(c.type==="credito"&&c.limit){
-        const avail=c.limit-used;
-        if(c.alertThreshold!=null&&avail<=c.alertThreshold) newAlerts.push({id:`card-${c.id}`,type:"danger",msg:`${c.name}: solo te quedan ${fmt(avail)} disponibles`,iconType:"card"});
-      } else {
-        const bal=cardBalance(c.id);
-        if(c.alertThreshold!=null&&bal<=c.alertThreshold) newAlerts.push({id:`card-${c.id}`,type:"danger",msg:`${c.name}: saldo bajo, te quedan ${fmt(bal)}`,iconType:"card"});
-      }
-    });
-    metas.forEach(m=>{
-      const pct=m.goal?Math.min(m.saved/m.goal*100,100):0;
-      if(pct>=90&&pct<100) newAlerts.push({id:`meta-${m.id}`,type:"success",msg:`"${m.name}": ¡casi llegas! (${pct.toFixed(0)}%)`,iconType:"target"});
-      if(pct>=100) newAlerts.push({id:`meta-${m.id}`,type:"success",msg:`"${m.name}": ¡meta cumplida!`,iconType:"trophy"});
-    });
-    pagos.filter(p=>!p.pagado).forEach(p=>{
-      const days=diffDays(p.dueDate);
-      if(days<0) newAlerts.push({id:`pago-${p.id}-${p.dueDate}`,type:"danger",msg:`"${p.name}" venció hace ${Math.abs(days)} día${Math.abs(days)!==1?"s":""}`,iconType:"alertTriangle"});
-      else if(days<=p.alertDays) newAlerts.push({id:`pago-${p.id}-${p.dueDate}`,type:"warn",msg:`"${p.name}" vence en ${days} día${days!==1?"s":""}${p.amount?` · ${fmt(p.amount)}`:""}`,iconType:"bell"});
-    });
-    const prevIds=prevAlerts.current.map(a=>a.id).join(",");
-    const newIds=newAlerts.map(a=>a.id).join(",");
-    if(newIds!==prevIds){
-      const added=newAlerts.filter(a=>!prevAlerts.current.find(p=>p.id===a.id));
-      if(added.length){
-
-        const trulyNew=added.filter(a=>!shownAlerts.has(a.id));
-        if(trulyNew.length){
-          setShownAlerts(s=>{const ns=new Set(s);trulyNew.forEach(a=>ns.add(a.id));return ns;});
-          setVisibleAlerts(v=>[...v,...trulyNew]);
-          trulyNew.forEach(a=>{const t=setTimeout(()=>setVisibleAlerts(v=>v.filter(x=>x.id!==a.id)),4000);alertTimers.current.push(t);});
-        }
-      }
-      prevAlerts.current=newAlerts;
-    }
-    return ()=>{alertTimers.current.forEach(clearTimeout);alertTimers.current=[];};
-  },[txs,cards,metas,pagos]);
 
   const d=dark;
   const bg=d?"#0a0a0a":"#f5f5f0";
@@ -436,8 +392,7 @@ export default function App(){
     <AuthGate theme={theme} userName={userName} setUserName={setUserName}>
       {(lockApp)=>(
         <div style={{maxWidth:390,margin:"0 auto",fontFamily:FONT_BODY,fontVariantNumeric:"normal",letterSpacing:"-0.01em",color:text,minHeight:"100dvh",display:"flex",flexDirection:"column",background:bg,transition:"background .2s,color .2s"}}>
-          <AlertBanner visibleAlerts={visibleAlerts} setVisibleAlerts={setVisibleAlerts} theme={theme}/>
-           <div style={{flex:1,overflowY:"auto",paddingBottom:100}}>
+          <div style={{flex:1,overflowY:"auto",paddingBottom:100}}>
             {tab==="dashboard" && <Dashboard ingresos={ingresos} ingresosFijos={ingresosFijos} gastos={gastos} balance={balance} txs={monthTxs} gastosCat={gastosCat} cards={cards} cardBalance={cardBalance} setModal={setModal} cats={cats} metas={metas} pagos={pagos} setPagos={setPagos} setTxs={setTxs} dark={dark} setDark={setDark} theme={theme} userName={userName} lockApp={lockApp}/>}
             {tab==="txs" && <Suspense fallback={null}><Txs txs={txs} setTxs={setTxs} cards={cards} setModal={setModal} cats={cats} theme={theme}/></Suspense>}
             {tab==="cards" && <Cards cards={cards} setCards={setCards} cardBalance={cardBalance} setModal={setModal} theme={theme}/>}
@@ -455,7 +410,6 @@ export default function App(){
               return (
                 <button key={t.id} onClick={()=>setTab(t.id)} style={{flex:1,padding:"12px 0",border:"none",borderRadius:22,background:"none",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",position:"relative",zIndex:1}}>
                   <Icon name={t.icon} size={18} color={iconColor}/>
-                  {t.id==="dashboard" && visibleAlerts.length>0 && <span style={{position:"absolute",top:6,right:"26%",width:7,height:7,borderRadius:"50%",background:danger,border:`1.5px solid ${dotBorder}`}}/>}
                   {t.id==="pagos" && hasPagoAlert && <span style={{position:"absolute",top:6,right:"26%",width:7,height:7,borderRadius:"50%",background:warning,border:`1.5px solid ${dotBorder}`}}/>}
                 </button>
               );
@@ -465,32 +419,6 @@ export default function App(){
         </div>
       )}
     </AuthGate>
-  );
-}
-
-function AlertBanner({visibleAlerts,setVisibleAlerts,theme}){
-  const danger=theme.danger, warning=theme.warning, success=theme.success;
-  if(!visibleAlerts.length) return null;
-  const colorMap={danger:danger,warn:warning,success:success};
-  const bgL={danger:"#fff0f0",warn:"#fffbea",success:"#f0fff4"};
-  const bgD={danger:"#2a0a0a",warn:"#2a2000",success:"#0a2a0a"};
-  return (
-    <div style={{position:"fixed",top:16,left:"50%",transform:"translateX(-50%)",width:"calc(100% - 32px)",maxWidth:358,zIndex:200,display:"flex",flexDirection:"column",gap:8}}>
-      {visibleAlerts.map(a=>{
-        const c=colorMap[a.type];
-        const bgc=theme.d?bgD[a.type]:bgL[a.type];
-        return (
-          <div key={a.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:bgc,border:`0.5px solid ${c}`,borderRadius:12,padding:"10px 14px",animation:"slideDown .3s ease"}}>
-            <div style={{display:"flex",alignItems:"center",gap:8,flex:1}}>
-              <Icon name={a.iconType||"alertTriangle"} size={16} color={c}/>
-              <span style={{fontSize:12,color:c,fontWeight:500,lineHeight:1.4}}>{a.msg}</span>
-            </div>
-            <button onClick={()=>setVisibleAlerts(v=>v.filter(x=>x.id!==a.id))} style={{border:"none",background:"none",cursor:"pointer",color:c,fontSize:16,padding:"0 0 0 8px"}}>✕</button>
-          </div>
-        );
-      })}
-      <style>{"@keyframes slideDown{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:translateY(0)}}"}</style>
-    </div>
   );
 }
 
